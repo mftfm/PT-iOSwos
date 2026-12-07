@@ -121,6 +121,10 @@ bool TextureManager::Init(gpu::Device& device) {
     device_ = &device;
     const bool d3d12 = device.Info().backend == gpu::Backend::D3D12;
     base_sampler_ = CreateSampler(0);
+    if (!base_sampler_) {
+        LogError("textures: default texture sampler creation failed");
+        return false;
+    }
     sampler_ = base_sampler_;
 
     const gpu::BindingFlags bindless = gpu::BindingFlag::PartiallyBound | gpu::BindingFlag::UpdateAfterBind | gpu::BindingFlag::UpdateUnusedWhilePending;
@@ -148,6 +152,10 @@ bool TextureManager::Init(gpu::Device& device) {
     pool.max_sets = 1;
     pool.update_after_bind = true;
     pool_ = device.CreateBindingPool(pool);
+    if (!pool_) {
+        LogError("textures: texture descriptor pool creation failed");
+        return false;
+    }
     set_ = device.AllocateBindingSet(pool_, set_layout_);
     if (!set_) {
         LogError("textures: texture set failed");
@@ -173,6 +181,8 @@ bool TextureManager::Init(gpu::Device& device) {
     texture_sampler.type = gpu::BindingType::Sampler;
     texture_sampler.samplers = std::span(&sampler_, 1);
     device.WriteBindings(std::span(&texture_sampler, 1));
+    LogInfo("textures: bindless descriptor layout: {} images at bindings 0/2, sampler at binding 3",
+            d3d12 ? "combined" : "separate sampled");
 
     const uint8_t white[4] = {255, 255, 255, 255};
     const uint8_t flat[4] = {128, 128, 255, 255};
@@ -189,7 +199,10 @@ bool TextureManager::Init(gpu::Device& device) {
     const TextureMip grey_mip{1, 1, grey};
     Create("builtin:grey", gpu::Format::R8G8B8A8Unorm, {&grey_mip, 1});
     Create("builtin:grey_srgb", gpu::Format::R8G8B8A8Srgb, {&grey_mip, 1});
-    if (images_.size() != kGreySrgb + 1) return false;
+    if (images_.size() != kGreySrgb + 1) {
+        LogError("textures: builtin image initialization failed ({} images, expected {})", images_.size(), kGreySrgb + 1);
+        return false;
+    }
     AddMaterial(MaterialGpu{});
     FlushMaterials();
     return true;
@@ -264,23 +277,27 @@ int TextureManager::SetAnisotropy(int level) {
         return anisotropy_;
     }
     device_->WaitIdle();
-    std::vector<gpu::ImageBinding> infos(images_.size());
-    for (size_t i = 0; i < images_.size(); ++i) {
-        uint32_t shown = static_cast<uint32_t>(i);
-        if (enhanced_enabled_) {
-            if (auto it = enhanced_images_.find(shown); it != enhanced_images_.end()) shown = it->second;
+    // Vulkan shaders use a separate sampler binding, so changing filtering
+    // must not rewrite thousands of unchanged image descriptors or argument-buffer entries.
+    if (device_->Info().backend == gpu::Backend::D3D12) {
+        std::vector<gpu::ImageBinding> infos(images_.size());
+        for (size_t i = 0; i < images_.size(); ++i) {
+            uint32_t shown = static_cast<uint32_t>(i);
+            if (enhanced_enabled_) {
+                if (auto it = enhanced_images_.find(shown); it != enhanced_images_.end()) shown = it->second;
+            }
+            const uint32_t view = cube_[i] || !images_[shown].view ? kWhite : shown;
+            infos[i] = {images_[view].view, gpu::Layout::ShaderReadOnly, sampler, &images_[view]};
         }
-        const uint32_t view = cube_[i] || !images_[shown].view ? kWhite : shown;
-        infos[i] = {images_[view].view, gpu::Layout::ShaderReadOnly, sampler, &images_[view]};
-    }
-    if (!infos.empty()) {
-        gpu::BindingWrite write;
-        write.set = set_;
-        write.binding = 0;
-        write.type = device_->Info().backend == gpu::Backend::D3D12 ? gpu::BindingType::CombinedImageSampler
-                                                                    : gpu::BindingType::SampledImage;
-        write.images = infos;
-        device_->WriteBindings(std::span(&write, 1));
+        if (!infos.empty()) {
+            gpu::BindingWrite write;
+            write.set = set_;
+            write.binding = 0;
+            write.type = device_->Info().backend == gpu::Backend::D3D12 ? gpu::BindingType::CombinedImageSampler
+                                                                        : gpu::BindingType::SampledImage;
+            write.images = infos;
+            device_->WriteBindings(std::span(&write, 1));
+        }
     }
     gpu::BindingWrite sampler_write;
     sampler_write.set = set_;
