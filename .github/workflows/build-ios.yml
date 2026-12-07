@@ -79,14 +79,28 @@ jobs:
           set -euxo pipefail
           bash -x ./script/build_ios.sh 2>&1 | tee "$RUNNER_TEMP/pt-ios-build.log"
 
+      - name: Record IPA build identity and verify package
+        if: success()
+        shell: bash
+        run: |
+          set -euxo pipefail
+          unzip -t dist/PT-iOS-unsigned.ipa
+          git rev-parse HEAD > dist/PT-iOS-commit.txt
+          shasum -a 256 dist/PT-iOS-unsigned.ipa > dist/PT-iOS-unsigned.sha256
+          cat dist/PT-iOS-commit.txt dist/PT-iOS-unsigned.sha256
+
       - name: Upload IPA
         if: success()
         uses: actions/upload-artifact@v4
         with:
           name: PT-iOS-unsigned
-          path: dist/PT-iOS-unsigned.ipa
+          path: |
+            dist/PT-iOS-unsigned.ipa
+            dist/PT-iOS-commit.txt
+            dist/PT-iOS-unsigned.sha256
+            build/ios-validation.json
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30
 
       - name: Upload diagnostic log
         if: always()
@@ -95,4 +109,4 @@ jobs:
           name: PT-iOS-build-log
           path: ${{ runner.temp }}/pt-ios-build.log
           if-no-files-found: warn
-          retention-days: 7
+          retention-days: 30
