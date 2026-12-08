@@ -57,13 +57,29 @@ inline int RuntimeWidthCap(double headroom_mb, double used, double budget, bool 
     }
     return cap;
 }
+enum class WidthLimitReason { Memory, GpuBudget, PendingAllocation, UnknownBudget };
+struct WidthLimit { int width; WidthLimitReason reason; };
+inline WidthLimit ManualWidthLimit(double headroom_mb, double used, double budget, bool high_tier,
+                                  bool allocation_pending, int current) {
+    const int cap=RuntimeWidthCap(headroom_mb,used,budget,high_tier);
+    if (allocation_pending) return {std::min(cap,current),WidthLimitReason::PendingAllocation};
+    const bool valid=std::isfinite(used) && std::isfinite(budget) && budget>0.0 && used>=0.0;
+    if (!std::isfinite(headroom_mb) || headroom_mb<768.0) return {std::min(cap,current),WidthLimitReason::Memory};
+    if (!valid) return {std::min(cap,current),WidthLimitReason::UnknownBudget};
+    if (used/budget>=0.85) return {std::min(cap,current),WidthLimitReason::GpuBudget};
+    return {cap,WidthLimitReason::Memory};
+}
 inline int ManualWidthCap(double headroom_mb, double used, double budget, bool high_tier,
                           bool allocation_pending, int current) {
-    int cap=RuntimeWidthCap(headroom_mb,used,budget,high_tier);
-    const bool safe_to_grow=std::isfinite(headroom_mb) && headroom_mb>=768.0 &&
-        std::isfinite(used) && std::isfinite(budget) && budget>0.0 && used>=0.0 && used/budget<0.85;
-    if (allocation_pending || !safe_to_grow) cap=std::min(cap,current);
-    return cap;
+    return ManualWidthLimit(headroom_mb,used,budget,high_tier,allocation_pending,current).width;
+}
+inline const char* WidthLimitText(WidthLimitReason reason) {
+    switch(reason) {
+        case WidthLimitReason::GpuBudget:return "GPU memory budget";
+        case WidthLimitReason::PendingAllocation:return "allocation recovery";
+        case WidthLimitReason::UnknownBudget:return "GPU budget unavailable";
+        default:return "memory / quality tier";
+    }
 }
 
 // Repeated menu adjustments should not recreate GPU render targets for every
@@ -83,13 +99,17 @@ struct RenderChange {
 // Preserve readable textures when there is headroom, but never override emergency caps.
 // Native BC images are much smaller than CPU-decoded RGBA; use the same conservative
 // limits until device measurements justify more aggressive compressed budgets.
-inline unsigned TextureDimensionCap(double headroom_mb, int detail, bool pressure) {
+inline unsigned TextureDimensionCap(double headroom_mb, int detail, bool pressure, bool native_bc=false) {
     if (!std::isfinite(headroom_mb) || headroom_mb < 256.0) return 64;
     if (headroom_mb < 512.0) return 128;
     if (headroom_mb < 768.0) return 256;
     unsigned cap=512;
     if (headroom_mb >= 2048.0) cap=2048;
     else if (headroom_mb >= 1536.0 || (detail >= 2 && headroom_mb >= 1280.0)) cap=1024;
+    // Native BC needs at most one byte per pixel (versus four for RGBA8).
+    // Fine can keep a 2048px compressed source mip in the same approximate
+    // allocation budget as a 1024px RGBA8 mip. Never extend the decoded path.
+    if (native_bc && detail>=2 && headroom_mb>=1536.0 && !pressure) cap=2048;
     if (detail <= 0) cap=std::min(cap,512u);
     if (pressure) cap=std::min(cap,512u);
     return cap;
