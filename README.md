@@ -6,7 +6,7 @@
 <p align="center"><strong>Native iOS compatibility and performance fork of P.T.</strong><br>Maintained by <a href="https://github.com/mftfm">MftFM</a></p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.1.10-777566?style=flat-square" alt="Version 0.1.10">
+  <img src="https://img.shields.io/badge/version-0.1.11-777566?style=flat-square" alt="Version 0.1.11">
   <img src="https://img.shields.io/badge/iOS-18%2B-555555?style=flat-square" alt="iOS 18 or newer">
   <img src="https://img.shields.io/badge/architecture-ARM64-555555?style=flat-square" alt="Native ARM64">
   <img src="https://img.shields.io/badge/CPU%20JIT-not%20required-60826c?style=flat-square" alt="No CPU JIT required">
@@ -20,7 +20,7 @@
   <a href="CHANGELOG.md">Changelog</a> · <a href="#build-from-source">Build</a> · <a href="#credits-and-license">Credits</a>
 </p>
 
-> **Release status:** 0.1.10 is the current source release candidate. Earlier builds were successfully tested by MftFM on an iPhone 13 mini (A15). Build #93 passed CI and was reported working on-device; #94 passed CI. The newly branded 0.1.10 binary still requires compilation and its own device regression test. The releases page is the place for maintainer-published IPAs; CI artifacts are temporary unsigned builds.
+> **Release status:** 0.1.11 is the current source release candidate. Earlier builds were successfully tested by MftFM on an iPhone 13 mini (A15). Build #95 (0.1.10) passed CI. Latest device feedback reported hallway FPS near 30, blurry textures and duplicated Sound/Controls menus. The 0.1.11 candidate corrects menu routing, texture mip selection, manual resolution limits and redundant 60 Hz frame pacing; it still needs its own build and device validation. The releases page is the place for maintainer-published IPAs; CI artifacts are temporary unsigned builds.
 
 ## Why this fork
 
@@ -85,7 +85,8 @@ The values are targets, not performance benchmarks. The engine considers reporte
 
 - Left stick: movement. Right stick: camera.
 - A: confirm/interact. B: back. ZOOM: hold R3. Pause: menu.
-- Settings: in-game graphics settings. FPS: persistent toggle showing rendered-frame cadence and internal resolution.
+- Settings: in-game graphics settings, separate Sound and Controls tabs, touch/gamepad look sensitivity and dead zone. FPS: persistent toggle showing measured/allowed FPS and internal resolution. Display settings report the active cap reason, GPU frame time and actual presentation mode.
+- Texture quality: Reduced, Standard and Fine alter the maximum source mip allowed on new texture loads. Restart after changing texture detail to reload cached textures. Available memory and allocation failures still limit quality. VSync defaults to on; turning it off requests a supported non-FIFO mode and may fall back to FIFO.
 - Optional MetalFX can improve or reduce performance depending on device and scene. Start with it off and compare in the same scene.
 - See [diagnostics and troubleshooting](docs/ios.md). For full GPU render-health dumps, create `render-diagnostics.txt` under the internal `Documents/P.T.` directory and relaunch. Remove it for normal gameplay.
 
