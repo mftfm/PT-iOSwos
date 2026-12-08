@@ -4,7 +4,11 @@
 
 namespace pt::ios {
 inline int NormalizeFrameLimit(int requested) {
-    return requested <= 0 ? 60 : std::clamp(requested, 1, 60);
+    return requested <= 0 ? 60 : std::clamp(requested, 20, 120);
+}
+
+inline int DisplayFrameLimit(int requested, int display_max_hz) {
+    return std::min(NormalizeFrameLimit(requested),display_max_hz>0 ? std::min(display_max_hz,120) : 60);
 }
 
 // A hardware tier is a capability estimate, not a model/chip whitelist.
@@ -109,8 +113,8 @@ struct TexturePressureRecovery {
 // FIFO already supplies pacing at the display refresh. Avoid adding a second
 // software wait at the same refresh on a verified 60 Hz display. Keep the
 // limiter for lower requests, thermal caps, variable/high refresh or unknown modes.
-inline bool UseSoftwareFrameLimit(int cap, bool fifo, double refresh_hz) {
-    return !(cap==60 && fifo && std::isfinite(refresh_hz) && refresh_hz>=59.0 && refresh_hz<=60.0);
+inline bool UseSoftwareFrameLimit(int cap, bool fifo, double refresh_hz, int display_max_hz=60) {
+    return !(cap==60 && display_max_hz==60 && fifo && std::isfinite(refresh_hz) && refresh_hz>=59.0 && refresh_hz<=60.0);
 }
 
 inline int LowerRenderWidth(int current) {
