@@ -2,14 +2,14 @@
 
 Maintained by **MftFM**. This fork is based on IlieBanda's native iOS adaptation of LoreanXavier's Hallway Engine / pt-pc. Versions below identify the iOS fork, not upstream PC releases.
 
-## 0.1.12.1 — Final intended stabilization candidate
+## 0.1.12.1 — Compatibility & stabilization (pre-release)
 
 - Restore original raster AO, standard reflections, motion blur, lens effects, bloom, depth of field and film grain controls; retain conservative fresh defaults. Separate saved settings from effective graphics state; optional effects temporarily reduce on memory/thermal pressure and recover after sustained healthy observations.
 - Remove unconditional ray-query disable. Negotiate the original Vulkan acceleration-structure/ray-query path when the driver advertises required features; retry raster-only device creation on optional RT failure and gate individual RT modes by initialized pipelines. Stable MoltenVK 1.4.2 lacks the needed extensions; hardware ray/path tracing is not available in the shipped backend. No experimental driver is bundled.
 - Restore device-reported anisotropy up to 16x and original raster shadow quality with high live headroom; report actual atlas tile, avoid repeated failed atlas growth. Do not permanently classify high-memory hardware as low-tier due to transient startup pressure.
 - Permit Fine native BC mips up to 4096 px only at >=6144 MiB process headroom and <=65% of a known GPU budget. Preserve decoded BC limits. Check texture pressure on every guard sample and apply render ceilings consistently even when broad low-memory status is false.
 - Allow 60 FPS recovery after 60 seconds of continuous fair/nominal thermal observations; high-refresh recovery requires 60 seconds of continuous nominal state. Preserve display, low-power and critical heat limits. Retain the static nonanimated FPS label from 0.1.12.
-- Extend portable policy tests for recovery, memory tiers and future hardware eligibility. Public version 0.1.12.1; Apple bundle version 0.1.12, build 15. CI and physical-device validation required; no release or universal compatibility claim.
+- Extend portable policy tests for recovery, memory tiers and future hardware eligibility. Public version 0.1.12.1; Apple bundle version 0.1.12, build 15. Build #99 passed CI and package checks. The exact unsigned IPA was checksum-verified and published as [v0.1.12.1](https://github.com/mftfm/PT-iOSwos/releases/tag/v0.1.12.1) on December 8, 2026. Device regression testing remains open; no universal compatibility claim.
 
 ## 0.1.12 — Stabilization candidate (build #98)
 
