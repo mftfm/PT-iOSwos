@@ -1,0 +1,10 @@
+RE:P.T. iOS — unofficial compatibility fork
+Maintainer: MftFM (https://github.com/mftfm)
+Original iOS adaptation: IlieBanda (https://github.com/IlieBanda/PT-iOS)
+Built on Hallway Engine by LoreanXavier (https://github.com/LoreanXavier/pt-pc)
+OpenAI-assisted development and debugging.
+
+The fork retains the MIT license of its older upstream source snapshot.
+Third-party software retains its own licenses.
+P.T. and original content belong to their respective rights holders.
+No affiliation with or endorsement by Konami or Kojima Productions.
