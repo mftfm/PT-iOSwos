@@ -1751,7 +1751,8 @@ void ApplyGraphicsSettings(App& app) {
     const bool reduced=app.ios_effects_pressure.reduced;
     // A full-size shadow atlas costs 256 MiB. Keep the existing default tier,
     // permit the original quality only with substantial measured headroom.
-    const int shadow_cap=IOSHigherQualityDevice() ? (pt::QuerySystemMemory().free_physical_mb>=4096.0 ? 3 : 2) : 1;
+    const double shadow_headroom=pt::QuerySystemMemory().free_physical_mb;
+    const int shadow_cap=IOSHigherQualityDevice() ? (shadow_headroom>=4096.0 ? 3 : shadow_headroom>=2048.0 ? 2 : 1) : 1;
     effective.graphics.shadow_quality=std::min(effective.graphics.shadow_quality,shadow_cap);
     if (reduced) {
         effective.graphics.ambient_occlusion=false;
@@ -4451,7 +4452,8 @@ private:
         auto shadows=Row(kShadowQuality,"pc_shadows",std::move(shadow_values),rt_shadows>0?3+rt_shadows:g.shadow_quality,note(rt_shadows>0,"pc_note_shadows"));
         shadows.wrap=false;shadows.enabled=!path;
 #ifdef PT_IOS
-        if (!rt_shadows && g.shadow_quality>app_.scene.graphics.shadow_quality) shadows.note="Requested quality limited by current memory/thermal tier.";
+        shadows.note=std::format("Actual shadow tile: {} px.{}",app_.scene.ShadowTileSize(),
+            !rt_shadows && g.shadow_quality>app_.scene.graphics.shadow_quality?" Requested quality limited by memory/thermal tier.":"");
 #endif
         lighting.rows.push_back(std::move(shadows));
         auto contact=RtSwitchRow(kRtContact,"pc_rt_contact",s.ray_tracing.contact_shadows,"pc_note_rt_contact");
