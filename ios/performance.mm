@@ -19,6 +19,11 @@ static std::atomic<bool> g_ios_memory_warning{false};
 }
 @end
 
+bool PTIOSCanRestoreQuality() {
+    NSProcessInfo* info = NSProcessInfo.processInfo;
+    return info.thermalState == NSProcessInfoThermalStateNominal && !info.lowPowerModeEnabled;
+}
+
 bool PTIOSConsumeMemoryWarning() {
     return g_ios_memory_warning.exchange(false, std::memory_order_acq_rel);
 }
