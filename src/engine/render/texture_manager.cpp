@@ -436,7 +436,7 @@ uint32_t TextureManager::Create(const std::string& name, gpu::Format format, std
     // staging allocation for both 2D and cube textures.
     if (!enhanced && mip_count > 1) {
         const double headroom_mb = QuerySystemMemory().free_physical_mb;
-        const uint32_t max_dimension=ios::TextureDimensionCap(headroom_mb,ios_texture_detail_,memory_short_);
+        const uint32_t max_dimension=ios::TextureDimensionCap(headroom_mb,ios_texture_detail_,memory_short_,compressed_ftex && !decode_bc);
         ios_texture_cap_=max_dimension;
         while (mip_count > 1 && std::max(mips[0].width, mips[0].height) > max_dimension) {
             if (!drop_largest_mip()) break;
@@ -558,6 +558,9 @@ uint32_t TextureManager::Create(const std::string& name, gpu::Format format, std
             offset += aligned_size(upload_data.size());
         }
     }
+    // The CPU decode scratch is no longer needed once all bytes are copied.
+    // Release it before submission or a synchronous GPU wait on unified memory.
+    if (decode_bc) std::vector<uint8_t>().swap(decoded);
     device_->FlushMapped(staging, 0, total);
     static const bool upload_wait = std::getenv("PT_TEXTURE_UPLOAD_WAIT") != nullptr;
     const auto record_upload = [&](gpu::CommandList& list) {
