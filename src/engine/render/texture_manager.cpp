@@ -20,6 +20,9 @@
 #include "engine/core/memory_status.h"
 #include "engine/fs/mods.h"
 #include "engine/render/vk/vk_device.h"
+#ifdef PT_IOS
+#include "../../../ios/render_policy.h"
+#endif
 
 namespace pt {
 namespace {
@@ -433,14 +436,8 @@ uint32_t TextureManager::Create(const std::string& name, gpu::Format format, std
     // staging allocation for both 2D and cube textures.
     if (!enhanced && mip_count > 1) {
         const double headroom_mb = QuerySystemMemory().free_physical_mb;
-        uint32_t max_dimension = 2048;
-        if (headroom_mb < 512.0) max_dimension = 64;
-        else if (headroom_mb < 768.0) max_dimension = 128;
-        else if (headroom_mb < 1024.0) max_dimension = 256;
-        else if (headroom_mb < 1536.0) max_dimension = 512;
-        else if (headroom_mb < 2048.0) max_dimension = 1024;
-        if (headroom_mb < 1536.0) memory_short_ = true;
-        if (memory_short_) max_dimension = std::min(max_dimension, 512u);
+        const uint32_t max_dimension=ios::TextureDimensionCap(headroom_mb,ios_texture_detail_,memory_short_);
+        ios_texture_cap_=max_dimension;
         while (mip_count > 1 && std::max(mips[0].width, mips[0].height) > max_dimension) {
             if (!drop_largest_mip()) break;
         }
