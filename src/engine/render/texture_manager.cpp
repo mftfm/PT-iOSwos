@@ -436,7 +436,14 @@ uint32_t TextureManager::Create(const std::string& name, gpu::Format format, std
     // staging allocation for both 2D and cube textures.
     if (!enhanced && mip_count > 1) {
         const double headroom_mb = QuerySystemMemory().free_physical_mb;
-        const uint32_t max_dimension=ios::TextureDimensionCap(headroom_mb,ios_texture_detail_,memory_short_,compressed_ftex && !decode_bc);
+        const bool native_bc=compressed_ftex && !decode_bc;
+        bool large_budget=false;
+        if (native_bc && ios_texture_detail_>=2 && headroom_mb>=6144.0 && !memory_short_) {
+            double used=0.0,budget=0.0;
+            device_->DeviceLocalUsage(used,budget);
+            large_budget=std::isfinite(used)&&std::isfinite(budget)&&budget>0.0&&used>=0.0&&used/budget<=0.65;
+        }
+        const uint32_t max_dimension=ios::TextureDimensionCap(headroom_mb,ios_texture_detail_,memory_short_,native_bc,large_budget);
         ios_texture_cap_=max_dimension;
         while (mip_count > 1 && std::max(mips[0].width, mips[0].height) > max_dimension) {
             if (!drop_largest_mip()) break;
