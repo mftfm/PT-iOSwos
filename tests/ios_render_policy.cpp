@@ -9,7 +9,12 @@ using namespace pt::ios;
 int main() {
     assert(NormalizeFrameLimit(0)==60);
     assert(NormalizeFrameLimit(-1)==60);
-    assert(NormalizeFrameLimit(120)==60);
+    assert(NormalizeFrameLimit(120)==120);
+    assert(NormalizeFrameLimit(240)==120);
+    assert(DisplayFrameLimit(120,60)==60);
+    assert(DisplayFrameLimit(120,120)==120);
+    assert(DisplayFrameLimit(120,0)==60);
+    assert(DisplayFrameLimit(90,120)==90);
     assert(NormalizeFrameLimit(20)==20);
     assert(NormalizeFrameLimit(30)==30);
     assert(LowerRenderWidth(1920)==1600);
@@ -116,6 +121,16 @@ int main() {
     assert(UseSoftwareFrameLimit(60,true,0));
     assert(UseSoftwareFrameLimit(60,true,std::numeric_limits<double>::quiet_NaN()));
 
+    ThermalPolicy high_refresh;
+    assert(high_refresh.FrameLimit(120,0,false,0)==120);
+    assert(high_refresh.FrameLimit(120,1,false,1)==60);
+    assert(high_refresh.FrameLimit(120,2,false,2)==30);
+    assert(high_refresh.FrameLimit(120,3,false,3)==20);
+    for(int i=4;i<64;++i) assert(high_refresh.FrameLimit(120,0,false,i)==30);
+    assert(high_refresh.FrameLimit(120,0,false,64)==120);
+    assert(high_refresh.FrameLimit(120,0,true,65)==30);
+    assert(UseSoftwareFrameLimit(60,true,60,120));
+    assert(UseSoftwareFrameLimit(120,true,120,120));
     RenderRecovery r;
     auto sample=[&](double t,bool menu=true,double headroom=3000.0,double used=700.0,double budget=1000.0,bool pressure=false,bool cool=true,int current=960,int desired=1600) {
         return r.Sample(t,headroom,used,budget,pressure,cool,menu,current,desired);
