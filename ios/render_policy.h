@@ -7,8 +7,49 @@ inline int NormalizeFrameLimit(int requested) {
     return requested <= 0 ? 60 : std::clamp(requested, 1, 60);
 }
 
+// A hardware tier is a capability estimate, not a model/chip whitelist.
+// Unknown installed RAM is conservative unless actual process headroom itself
+// demonstrates a generous budget. Never treat invalid memory telemetry as free RAM.
+inline bool HigherQualityEligible(int ram_mib, double headroom_mb) {
+    return std::isfinite(headroom_mb) &&
+        ((ram_mib >= 7500 && headroom_mb >= 3072.0) ||
+         (ram_mib <= 0 && headroom_mb >= 4096.0));
+}
+inline int StartupWidthCap(double headroom_mb, bool high_tier) {
+    if (!std::isfinite(headroom_mb) || headroom_mb < 512.0) return 960;
+    if (headroom_mb < 768.0) return 1088;
+    if (headroom_mb < 1024.0) return 1216;
+    if (headroom_mb < 1536.0) return 1344;
+    if (headroom_mb < 2048.0) return 1472;
+    return high_tier && headroom_mb >= 3072.0 ? 1920 : 1600;
+}
+// Larger widths are manual opt-ins, not automatic defaults. Require both a
+// generous process budget and known GPU headroom on any current/future device.
+inline int SelectableWidthCap(double headroom_mb, double gpu_used, double gpu_budget, bool high_tier) {
+    const int base=StartupWidthCap(headroom_mb,high_tier);
+    if (!high_tier || !std::isfinite(gpu_used) || !std::isfinite(gpu_budget) ||
+        gpu_budget <= 0.0 || gpu_used < 0.0) return base;
+    const double ratio=gpu_used/gpu_budget;
+    if (headroom_mb >= 6144.0 && ratio <= 0.65) return 2560;
+    if (headroom_mb >= 4608.0 && ratio <= 0.70) return 2304;
+    return base;
+}
+
+// Repeated menu adjustments should not recreate GPU render targets for every
+// intermediate choice. The last choice wins after a brief quiet interval.
+struct RenderChange {
+    bool pending = false;
+    double deadline = 0.0;
+    void Queue(double now) { pending=true; deadline=now+0.18; }
+    bool Consume(double now) {
+        if (!pending || now < deadline) return false;
+        pending=false; return true;
+    }
+    void Cancel() { pending=false; }
+};
+
 inline int LowerRenderWidth(int current) {
-    constexpr int tiers[] = {1920,1600,1472,1344,1280,1216,1088,1024,960,896,854,768,640};
+    constexpr int tiers[] = {2560,2304,1920,1600,1472,1344,1280,1216,1088,1024,960,896,854,768,640};
     for (int tier : tiers) if (tier < current) return tier;
     return current;
 }
