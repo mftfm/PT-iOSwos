@@ -48,6 +48,37 @@ struct RenderChange {
     void Cancel() { pending=false; }
 };
 
+// Texture detail changes base mip admission, not just shader sampling bias.
+// Preserve readable textures when there is headroom, but never override emergency caps.
+// Native BC images are much smaller than CPU-decoded RGBA; use the same conservative
+// limits until device measurements justify more aggressive compressed budgets.
+inline unsigned TextureDimensionCap(double headroom_mb, int detail, bool pressure) {
+    if (!std::isfinite(headroom_mb) || headroom_mb < 256.0) return 64;
+    if (headroom_mb < 512.0) return 128;
+    if (headroom_mb < 768.0) return 256;
+    unsigned cap=512;
+    if (headroom_mb >= 2048.0) cap=2048;
+    else if (headroom_mb >= 1536.0 || (detail >= 2 && headroom_mb >= 1280.0)) cap=1024;
+    if (detail <= 0) cap=std::min(cap,512u);
+    if (pressure) cap=std::min(cap,512u);
+    return cap;
+}
+
+// A pressure latch may recover only after sustained measured headroom; never
+// interpret missing GPU telemetry as a safe budget for lifting it.
+struct TexturePressureRecovery {
+    double healthy_since=-1.0, last_sample=-1.0;
+    bool Sample(double now, double headroom_mb, double used, double budget, bool warning) {
+        const bool healthy=!warning && std::isfinite(now) && std::isfinite(headroom_mb) &&
+            std::isfinite(used) && std::isfinite(budget) && budget>0 && used>=0 &&
+            used/budget<=0.80 && headroom_mb>=1792.0;
+        if (!healthy) { healthy_since=last_sample=-1.0; return false; }
+        if (last_sample<0 || now<last_sample || now-last_sample>5.0) healthy_since=now;
+        last_sample=now;
+        return now-healthy_since>=60.0;
+    }
+};
+
 inline int LowerRenderWidth(int current) {
     constexpr int tiers[] = {2560,2304,1920,1600,1472,1344,1280,1216,1088,1024,960,896,854,768,640};
     for (int tier : tiers) if (tier < current) return tier;
