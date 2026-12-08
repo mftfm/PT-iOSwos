@@ -1770,7 +1770,7 @@ void ApplyGraphicsSettings(App& app) {
     ray.ambient_occlusion=ray.ambient_occlusion&&app.scene.RayAoReady();
     ray.reflections=ray.reflections&&app.scene.RayReflectionsReady();
     ray.full=ray.full&&app.scene.RayFullReady();
-    ray.path_traced=ray.path_traced&&app.scene.RayPathReady();
+    ray.path_traced=ray.path_traced&&app.scene.RayFullReady()&&app.scene.RayPathReady();
     if (!app.scene.RayTracingReady() || reduced) effective.graphics.ray_quality=0;
     else if (!ray.path_traced && effective.graphics.ray_quality>=4) effective.graphics.ray_quality=ray.full?3:1;
     else if (!ray.full && effective.graphics.ray_quality>=3) effective.graphics.ray_quality=1;
@@ -7919,6 +7919,7 @@ int main(int argc, char** argv) {
         int native_width=0,native_height=0;
         if (SDL_GetWindowSizeInPixels(app.window,&native_width,&native_height) && native_width>0 && native_height>0) {
             const double headroom_mb = pt::QuerySystemMemory().free_physical_mb;
+            app.ios_effects_pressure.Sample(SDL_GetTicksNS()*1e-9,headroom_mb,0,0,false,PTIOSThermalEffectsLimited());
             // Keep native-resolution UI/presentation, but scale the scene target
             // to the app's real process headroom instead of device-name heuristics.
             const bool higher_quality = IOSHigherQualityDevice();
