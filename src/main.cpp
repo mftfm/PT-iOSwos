@@ -2745,6 +2745,10 @@ public:
             sharpness.wrap = false;
             upscaling.rows.push_back(std::move(sharpness));
         }
+#ifdef PT_IOS
+        // The mobile build has no desktop frame-generation or neural-rendering helpers.
+        return {std::move(upscaling)};
+#endif
         pt::game::PcSettingRow frame_generation = Row(kFrameGeneration, "pc_frame_generation", {"pc_off", "FSR 3", "DLSS", "MetalFX", "XeSS"},
                                                       static_cast<int>(u.frame_generation), "pc_note_frame_generation");
         std::string fg_reason;
@@ -4369,6 +4373,9 @@ private:
         shadows.wrap=false;shadows.enabled=!path;lighting.rows.push_back(std::move(shadows));
         auto contact=RtSwitchRow(kRtContact,"pc_rt_contact",s.ray_tracing.contact_shadows,"pc_note_rt_contact");
         if(path){contact.note="pc_note_in_path_tracing";contact.enabled=false;}
+#ifdef PT_IOS
+        contact.enabled=false; contact.note="Ray tracing is disabled on iOS.";
+#endif
         lighting.rows.push_back(std::move(contact));
         std::vector<std::string> traced{"pc_off","pc_standard"};
         if(supported)traced.push_back("pc_ray_traced");
@@ -4388,7 +4395,11 @@ private:
         if(supported) ray_values.push_back("pc_ray_path_traced");
         const int ray_index=g.ray_quality>=4?3:g.ray_quality>=2?2:std::max(g.ray_quality,0);
         auto quality=Row(kRayQuality,"pc_ray_quality",std::move(ray_values),supported?ray_index:std::min(ray_index,2),"pc_note_ray_quality");
-        quality.enabled=supported&&(rt_shadows>0||rt_ao||rt_reflections||path);lighting.rows.push_back(std::move(quality));
+        quality.enabled=supported&&(rt_shadows>0||rt_ao||rt_reflections||path);
+#ifdef PT_IOS
+        quality.enabled=false;
+#endif
+        lighting.rows.push_back(std::move(quality));
         if(supported&&(g.ray_quality>=3||rt_shadows>0||rt_ao||rt_reflections||s.ray_tracing.contact_shadows)){
             const auto& u=app_.scene.upscale;
             std::string rr_reason;
@@ -4512,6 +4523,14 @@ private:
     std::vector<pt::UpscalerKind> Upscalers(std::vector<std::string>* notes) const {
         std::vector<pt::UpscalerKind> kinds{pt::UpscalerKind::Off};
         if (notes) notes->assign(1, std::string());
+#ifdef PT_IOS
+        std::string reason;
+        if (app_.scene.UpscalerAvailable(pt::UpscalerKind::MetalFx,reason)) {
+            kinds.push_back(pt::UpscalerKind::MetalFx);
+            if (notes) notes->emplace_back();
+        }
+        return kinds;
+#else
         for (const pt::UpscalerKind kind : {pt::UpscalerKind::Fsr, pt::UpscalerKind::Fsr4, pt::UpscalerKind::Dlss, pt::UpscalerKind::Xess,
                                             pt::UpscalerKind::MetalFx}) {
             std::string reason;
@@ -4529,6 +4548,7 @@ private:
             }
         }
         return kinds;
+#endif
     }
 
     std::string RenderNote() const {
