@@ -22,7 +22,7 @@ BOOL PTIOSHasGame(NSURL* dir) {
     title.adjustsFontSizeToFitWidth=YES; title.minimumScaleFactor=0.65;
     title.textColor = UIColor.whiteColor; title.textAlignment = NSTextAlignmentCenter;
     UILabel* subtitle = [UILabel new];
-    NSString* version = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"dev";
+    NSString* version = [NSBundle.mainBundle objectForInfoDictionaryKey:@"REPTReleaseVersion"] ?: @"dev";
     subtitle.text = [NSString stringWithFormat:@"iOS FORK · %@ · MftFM",version];
     subtitle.adjustsFontSizeToFitWidth=YES; subtitle.minimumScaleFactor=0.75;
     subtitle.font = [UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightRegular];
