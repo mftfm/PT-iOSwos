@@ -758,6 +758,7 @@ bool Context::CreateSwapchain(uint32_t width, uint32_t height, bool vsync, bool 
     swapchain.format = chosen.format;
     swapchain.color_space = chosen.colorSpace;
     swapchain.extent = extent;
+    swapchain.present_mode = present_mode;
     swapchain.min_image_count = image_count;
     SetHdrMetadata();
     uint32_t count = 0;
