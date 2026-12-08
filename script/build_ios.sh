@@ -55,7 +55,9 @@ import pathlib, plistlib, re, sys
 info = plistlib.loads(pathlib.Path(sys.argv[1]).read_bytes())
 header = pathlib.Path(sys.argv[2]).read_text()
 match = re.search(r'^#define PT_VERSION "([^"]+)"$', header, re.M)
-assert match and match.group(1) == info['CFBundleShortVersionString'], 'Engine and bundle version mismatch'
+assert match and match.group(1) == info['REPTReleaseVersion'], 'Engine and release version mismatch'
+assert re.fullmatch(r'[0-9]+[.][0-9]+[.][0-9]+', info['CFBundleShortVersionString']), 'Invalid Apple bundle version'
+assert info['CFBundleShortVersionString'] == '.'.join(match.group(1).split('.')[:3]), 'Bundle version mismatch'
 assert info['CFBundleDisplayName'] == 'RE:P.T.', 'Unexpected display name'
 assert info['CFBundleIdentifier'] == 'dev.local.pt.ios', 'Unexpected bundle identifier'
 assert (pathlib.Path(sys.argv[1]).parent / 'Licenses' / 'PORT-LICENSE.txt').is_file(), 'Missing license'
