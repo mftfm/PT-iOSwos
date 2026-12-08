@@ -17,15 +17,19 @@ BOOL PTIOSHasGame(NSURL* dir) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = [UIColor colorWithWhite:0.025 alpha:1];
-    UILabel* title = [UILabel new]; title.text = @"P.T.";
-    title.font = [UIFont fontWithName:@"HelveticaNeue-UltraLight" size:76];
+    UILabel* title = [UILabel new]; title.text = @"RE:P.T.";
+    title.font = [UIFont systemFontOfSize:56 weight:UIFontWeightLight];
+    title.adjustsFontSizeToFitWidth=YES; title.minimumScaleFactor=0.65;
     title.textColor = UIColor.whiteColor; title.textAlignment = NSTextAlignmentCenter;
-    UILabel* subtitle = [UILabel new]; subtitle.text = @"PLAYABLE TEASER";
+    UILabel* subtitle = [UILabel new];
+    NSString* version = [NSBundle.mainBundle objectForInfoDictionaryKey:@"REPTReleaseVersion"] ?: @"dev";
+    subtitle.text = [NSString stringWithFormat:@"iOS FORK · %@ · MftFM",version];
+    subtitle.adjustsFontSizeToFitWidth=YES; subtitle.minimumScaleFactor=0.75;
     subtitle.font = [UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightRegular];
     subtitle.textColor = [UIColor colorWithWhite:0.55 alpha:1]; subtitle.textAlignment = NSTextAlignmentCenter;
     self.detail = [UILabel new]; self.detail.numberOfLines = 0; self.detail.textAlignment = NSTextAlignmentCenter;
     self.detail.font = [UIFont systemFontOfSize:14]; self.detail.textColor = [UIColor colorWithWhite:0.7 alpha:1];
-    self.detail.text = @"Select the folder from your own PS4 dump.\nchunk1.psarc · texture.qar · pathid_list_ps4.bin\n\nNative iOS engine · No CPU JIT";
+    self.detail.text = @"Select the folder from your own PS4 dump.\nchunk1.psarc · texture.qar · pathid_list_ps4.bin\n\nNative iOS engine · No CPU JIT\nBuilt on Hallway Engine by LoreanXavier\nOriginal iOS adaptation by IlieBanda";
     self.importButton = [UIButton buttonWithType:UIButtonTypeSystem];
     UIButtonConfiguration* config = [UIButtonConfiguration borderedButtonConfiguration];
     config.title = @"Import game files"; config.baseForegroundColor = UIColor.whiteColor;

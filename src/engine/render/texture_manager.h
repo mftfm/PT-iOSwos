@@ -79,14 +79,22 @@ public:
     void AddModelRef(uint32_t index);
     uint64_t ReleaseModelRef(uint32_t index);
     uint32_t FreeSlots() const { return static_cast<uint32_t>(free_.size()); }
-    // Keep using reduced texture mip levels after the first low-memory warning in this run.
+    // Reduce new texture mip allocations under pressure. iOS can lift the latch
+    // after sustained healthy memory/GPU observations; desktop behavior is unchanged.
     void SetMemoryPressure(bool pressured) {
+#ifdef PT_IOS
+        if (!pressured) { memory_short_=false; return; }
+#else
         if (!pressured) return;
+#endif
         memory_short_ = true;
         // Enhanced replacements are optional copies of original assets. Drop
         // them before reclaiming cached stage models/textures.
         ReleaseEnhancedTextures("system memory pressure");
     }
+    void SetTextureDetail(int detail) { ios_texture_detail_=detail; }
+    unsigned TextureCap() const { return ios_texture_cap_; }
+    bool MemoryPressure() const { return memory_short_; }
     uint32_t LoadFox(const QarArchive& qar, const std::string& path, bool* ok = nullptr, bool raw = false);
     uint32_t LoadImageFile(const std::filesystem::path& path, const std::string& key);
     void DecodeAhead(const QarArchive& qar, const std::vector<std::string>& paths);
@@ -154,6 +162,8 @@ private:
     bool enhanced_enabled_ = false;
     bool enhanced_suspended_ = false;
     bool memory_short_ = false;
+    int ios_texture_detail_=1;
+    unsigned ios_texture_cap_=0;
     std::unordered_map<uint32_t, std::string> fox_sources_;
     std::unordered_map<uint32_t, uint32_t> enhanced_images_;
     uint64_t enhanced_bytes_ = 0;

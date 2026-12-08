@@ -68,6 +68,7 @@ public:
     void AddPipelineWarmup(vk::PipelineWarmup& warmup);
 
     bool BeginFrame(bool present = true);
+    bool TargetAllocationPending() const { return targets_missing_; }
     void EndFrame(bool draw_ui);
     bool SplitForExternal(VkSemaphore signal, uint64_t signal_value, VkSemaphore wait, uint64_t wait_value);
     void Resize(uint32_t width, uint32_t height);

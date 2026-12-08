@@ -7,6 +7,7 @@
 static SDL_Joystick* touchPad;
 static bool settingsRequested = false;
 static bool fpsEnabled = false;
+static bool fpsMeasurementReset = true;
 static void ResetPad() {
     if (!touchPad) return;
     for (int axis=0;axis<SDL_GAMEPAD_AXIS_COUNT;++axis) SDL_SetJoystickVirtualAxis(touchPad,axis,axis>=SDL_GAMEPAD_AXIS_LEFT_TRIGGER ? -32768 : 0);
@@ -63,6 +64,8 @@ static void ResetPad() {
 @property(nonatomic) NSMutableArray<UIButton*>* buttons;
 @property(nonatomic,strong) UIButton* settingsButton;
 @property(nonatomic,strong) UIButton* fpsButton;
+@property(nonatomic,strong) UILabel* fpsReadout;
+- (void)setFPSReadout:(NSString*)value;
 @end
 static __weak PTControls* activeControls;
 @implementation PTControls
@@ -91,13 +94,27 @@ static __weak PTControls* activeControls;
         [self.settingsButton setTitle:@"Settings" forState:UIControlStateNormal];
         [self.settingsButton addTarget:self action:@selector(openSettings) forControlEvents:UIControlEventTouchUpInside];
         self.settingsButton.accessibilityLabel=@"Game settings";
-        self.fpsButton=[UIButton buttonWithType:UIButtonTypeSystem];
-        [self.fpsButton setTitle:@"FPS" forState:UIControlStateNormal];
+        fpsEnabled=[NSUserDefaults.standardUserDefaults boolForKey:@"pt.showFPS"];
+        // A system UIButton animates title changes. Keep the readout in a
+        // fixed, noninteractive label inside a custom touch target instead.
+        self.fpsButton=[UIButton buttonWithType:UIButtonTypeCustom];
+        self.fpsReadout=[[UILabel alloc] initWithFrame:CGRectZero];
+        self.fpsReadout.textColor=UIColor.whiteColor;
+        self.fpsReadout.textAlignment=NSTextAlignmentCenter;
+        self.fpsReadout.font=[UIFont monospacedDigitSystemFontOfSize:10 weight:UIFontWeightMedium];
+        self.fpsReadout.userInteractionEnabled=NO;
+        self.fpsReadout.isAccessibilityElement=NO;
+        self.fpsReadout.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+        [self.fpsButton addSubview:self.fpsReadout];
+        [self setFPSReadout:(fpsEnabled ? @"FPS …" : @"FPS")];
+        fpsMeasurementReset=true;
         [self.fpsButton addTarget:self action:@selector(toggleFPS) forControlEvents:UIControlEventTouchUpInside];
         self.fpsButton.accessibilityLabel=@"Toggle frame rate display";
         for (UIButton* button in @[self.settingsButton,self.fpsButton]) {
             [button setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
             button.titleLabel.font=[UIFont monospacedDigitSystemFontOfSize:11 weight:UIFontWeightMedium];
+            button.titleLabel.adjustsFontSizeToFitWidth=YES;
+            button.titleLabel.minimumScaleFactor=0.75;
             button.backgroundColor=[UIColor colorWithWhite:0 alpha:0.35];
             button.layer.cornerRadius=9;
             [self addSubview:button];
@@ -107,8 +124,20 @@ static __weak PTControls* activeControls;
     } return self;
 }
 - (void)openSettings { settingsRequested=true; }
-- (void)toggleFPS { fpsEnabled=!fpsEnabled; if (!fpsEnabled) [self.fpsButton setTitle:@"FPS" forState:UIControlStateNormal]; }
-- (void)reset { ResetPad(); [self.left reset]; [self.right reset]; for (UIButton* b in self.buttons) { b.highlighted=NO; b.selected=NO; } }
+- (void)toggleFPS {
+    fpsEnabled=!fpsEnabled;
+    [NSUserDefaults.standardUserDefaults setBool:fpsEnabled forKey:@"pt.showFPS"];
+    fpsMeasurementReset=true;
+    [self setFPSReadout:(fpsEnabled ? @"FPS …" : @"FPS")];
+}
+- (void)setFPSReadout:(NSString*)value {
+    if ([self.fpsReadout.text isEqualToString:value]) return;
+    [UIView performWithoutAnimation:^{
+        self.fpsReadout.text=value;
+        self.fpsButton.accessibilityValue=value;
+    }];
+}
+- (void)reset { fpsMeasurementReset=true; ResetPad(); [self.left reset]; [self.right reset]; for (UIButton* b in self.buttons) { b.highlighted=NO; b.selected=NO; } }
 - (void)didMoveToWindow { [super didMoveToWindow]; if (!self.window) [self reset]; }
 - (void)dealloc { [NSNotificationCenter.defaultCenter removeObserver:self]; ResetPad(); }
 - (void)down:(UIButton*)button { if(!touchPad)return; SDL_SetJoystickVirtualButton(touchPad,(int)button.tag,true); }
@@ -122,7 +151,8 @@ static __weak PTControls* activeControls;
     self.buttons[2].frame=CGRectMake(w-s.right-128,h-s.bottom-216,72,40);
     self.buttons[3].frame=CGRectMake(w-s.right-60,s.top+16,44,36);
     self.settingsButton.frame=CGRectMake(s.left+16,s.top+16,64,32);
-    self.fpsButton.frame=CGRectMake(s.left+86,s.top+16,132,32);
+    self.fpsButton.frame=CGRectMake(s.left+86,s.top+16,164,32);
+    self.fpsReadout.frame=self.fpsButton.bounds;
 }
 @end
 static bool EnsureTouchGamepad(void) {
@@ -217,16 +247,18 @@ bool PTIOSConsumeSettingsRequest() {
     settingsRequested=false;
     return requested;
 }
-void PTIOSRecordFrame(int width, int height) {
+void PTIOSRecordFrame(int width, int height, int cap) {
     static Uint64 started=0;
     static unsigned frames=0;
     if (!fpsEnabled || !activeControls) { started=0; frames=0; return; }
     const Uint64 now=SDL_GetTicksNS();
-    if (!started || now-started>3000000000ull) { started=now; frames=0; return; }
+    if (fpsMeasurementReset || !started || now-started>3000000000ull) {
+        fpsMeasurementReset=false; started=now; frames=0; return;
+    }
     ++frames;
     if (now-started>=1000000000ull) {
         const double fps=double(frames)*1e9/double(now-started);
-        [activeControls.fpsButton setTitle:[NSString stringWithFormat:@"%.0f FPS · %d×%d",fps,width,height] forState:UIControlStateNormal];
+        [activeControls setFPSReadout:[NSString stringWithFormat:@"%.0f/%d FPS · %d×%d",fps,cap,width,height]];
         started=now; frames=0;
     }
 }

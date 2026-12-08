@@ -24,7 +24,7 @@ int main(int argc, char** argv) {
         if (!PTIOSHasGame(game) && PTIOSHasGame(bundledGame)) game = bundledGame;
         if (!PTIOSHasGame(game)) {
             if (!SDL_Init(SDL_INIT_VIDEO)) return 1;
-            SDL_Window* bootstrap = SDL_CreateWindow("P.T.", 1000, 500, SDL_WINDOW_FULLSCREEN);
+            SDL_Window* bootstrap = SDL_CreateWindow("RE:P.T.", 1000, 500, SDL_WINDOW_FULLSCREEN);
             if (!bootstrap) return 1;
             UIWindow* window = (__bridge UIWindow*)SDL_GetPointerProperty(SDL_GetWindowProperties(bootstrap), SDL_PROP_WINDOW_UIKIT_WINDOW_POINTER, nullptr);
             UIViewController* original = window.rootViewController;

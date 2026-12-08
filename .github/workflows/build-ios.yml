@@ -1,10 +1,10 @@
 
-name: Build PT-iOS IPA
+name: Build REPT iOS IPA
 
 on:
   push:
     branches:
-      - 'fix/ios-a15-a16'
+      - 'main'
   workflow_dispatch:
     inputs:
       runner:
@@ -27,7 +27,19 @@ permissions:
   contents: read
 
 jobs:
+  policy-tests:
+    name: iOS graphics policy regression tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and run portable policy tests
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror -pedantic tests/ios_render_policy.cpp -o /tmp/ios-render-policy
+          /tmp/ios-render-policy
+
   build:
+    needs: policy-tests
     name: Build unsigned iOS IPA
     runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     timeout-minutes: 75
@@ -54,9 +66,7 @@ jobs:
           path: |
             build/ios-device/_deps
             build/vendor/MoltenVK-ios.tar
-          key: ios-deps-${{ inputs.runner || 'macos-15-intel' }}-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/IOS.cmake', 'script/build_ios.sh') }}
-          restore-keys: |
-            ios-deps-${{ inputs.runner || 'macos-15-intel' }}-
+          key: ios-deps-${{ inputs.runner || 'macos-15-intel' }}-${{ hashFiles('cmake/Dependencies.cmake', 'script/build_ios.sh') }}
 
       - name: Install dependencies
         run: |
@@ -72,6 +82,9 @@ jobs:
           test -x "$BREW_PREFIX/bin/glslc"
           echo "Using Homebrew at $BREW_PREFIX"
 
+      - name: Check shell build syntax
+        run: bash -n script/build_ios.sh
+
       - name: Compile PT-iOS
         id: compile
         shell: bash
@@ -80,25 +93,35 @@ jobs:
           bash -x ./script/build_ios.sh 2>&1 | tee "$RUNNER_TEMP/pt-ios-build.log"
 
       - name: Record IPA build identity and verify package
+        id: package
         if: success()
         shell: bash
         run: |
           set -euxo pipefail
-          unzip -t dist/PT-iOS-unsigned.ipa
-          git rev-parse HEAD > dist/PT-iOS-commit.txt
-          shasum -a 256 dist/PT-iOS-unsigned.ipa > dist/PT-iOS-unsigned.sha256
-          cat dist/PT-iOS-commit.txt dist/PT-iOS-unsigned.sha256
+          test ! -d build/ios-device/PT.app/Game
+          VERSION=$(/usr/libexec/PlistBuddy -c 'Print :REPTReleaseVersion' build/ios-device/PT.app/Info.plist)
+          [[ "$VERSION" =~ ^[0-9]+[.][0-9]+[.][0-9]+([.][0-9]+)?$ ]]
+          IPA="REPT-iOS-${VERSION}-unsigned.ipa"
+          mv dist/PT-iOS-unsigned.ipa "dist/$IPA"
+          unzip -t "dist/$IPA"
+          git rev-parse HEAD > dist/REPT-iOS-commit.txt
+          (cd dist && shasum -a 256 "$IPA" > "$IPA.sha256")
+          cat dist/REPT-iOS-commit.txt "dist/$IPA.sha256"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "ipa=$IPA" >> "$GITHUB_OUTPUT"
 
       - name: Upload IPA
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: PT-iOS-unsigned
+          name: REPT-iOS-${{ steps.package.outputs.version }}-unsigned
           path: |
-            dist/PT-iOS-unsigned.ipa
-            dist/PT-iOS-commit.txt
-            dist/PT-iOS-unsigned.sha256
+            dist/${{ steps.package.outputs.ipa }}
+            dist/REPT-iOS-commit.txt
+            dist/${{ steps.package.outputs.ipa }}.sha256
             build/ios-validation.json
+            LICENSE
+            docs/credits.txt
           if-no-files-found: error
           retention-days: 30
 

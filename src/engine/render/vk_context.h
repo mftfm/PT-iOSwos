@@ -53,6 +53,7 @@ struct Swapchain {
     VkFormat format = VK_FORMAT_UNDEFINED;
     VkColorSpaceKHR color_space = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
     VkExtent2D extent{};
+    VkPresentModeKHR present_mode=VK_PRESENT_MODE_FIFO_KHR;
     std::vector<VkImage> images;
     std::vector<VkImageView> views;
     std::vector<VkSemaphore> render_finished;

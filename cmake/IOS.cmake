@@ -7,10 +7,11 @@ set(PT_IOS_MVK_FRAMEWORK "${PT_MOLTENVK_ROOT}/MoltenVK/dynamic/MoltenVK.xcframew
 if(NOT EXISTS "${PT_IOS_MVK_FRAMEWORK}/MoltenVK")
   message(FATAL_ERROR "Missing device MoltenVK.framework at ${PT_IOS_MVK_FRAMEWORK}")
 endif()
+configure_file("${CMAKE_SOURCE_DIR}/ios/Info.plist.in" "${CMAKE_CURRENT_BINARY_DIR}/REPT-Info.plist.in" @ONLY)
 set_target_properties(pt PROPERTIES MACOSX_BUNDLE TRUE OUTPUT_NAME "PT"
-  MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/ios/Info.plist.in"
-  MACOSX_BUNDLE_GUI_IDENTIFIER "dev.local.pt.ios" MACOSX_BUNDLE_BUNDLE_NAME "P.T."
-  MACOSX_BUNDLE_BUNDLE_VERSION "7" MACOSX_BUNDLE_SHORT_VERSION_STRING "0.1.6"
+  MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_BINARY_DIR}/REPT-Info.plist.in"
+  MACOSX_BUNDLE_GUI_IDENTIFIER "dev.local.pt.ios" MACOSX_BUNDLE_BUNDLE_NAME "RE:P.T."
+  MACOSX_BUNDLE_BUNDLE_VERSION "${REPT_IOS_BUILD}" MACOSX_BUNDLE_SHORT_VERSION_STRING "${REPT_IOS_BUNDLE_VERSION}"
   XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED "NO" XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1,2")
 target_sources(pt PRIVATE ios/display.cpp ios/mobile_main.mm ios/document_folder.mm ios/touch_controls.mm ios/import_controller.mm ios/performance.mm)
 set_source_files_properties(ios/mobile_main.mm ios/document_folder.mm ios/touch_controls.mm ios/import_controller.mm ios/performance.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
@@ -20,6 +21,9 @@ add_custom_command(TARGET pt POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_directory "${PT_IOS_MVK_FRAMEWORK}" "$<TARGET_FILE_DIR:pt>/Frameworks/MoltenVK.framework"
   COMMAND ${CMAKE_COMMAND} -E copy_directory "${PT_SPIRV_DIR}" "$<TARGET_FILE_DIR:pt>/shaders"
   COMMAND ${CMAKE_COMMAND} -E copy_directory "${PT_VOICE_DIR}" "$<TARGET_FILE_DIR:pt>/voice"
+  COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:pt>/Licenses"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/LICENSE" "$<TARGET_FILE_DIR:pt>/Licenses/PORT-LICENSE.txt"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/docs/credits.txt" "$<TARGET_FILE_DIR:pt>/Licenses/CREDITS.txt"
   COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets/lisa_date" "$<TARGET_FILE_DIR:pt>/lisa_date"
   VERBATIM)
 

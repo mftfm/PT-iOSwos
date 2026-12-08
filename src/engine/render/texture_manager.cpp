@@ -20,6 +20,9 @@
 #include "engine/core/memory_status.h"
 #include "engine/fs/mods.h"
 #include "engine/render/vk/vk_device.h"
+#ifdef PT_IOS
+#include "../../../ios/render_policy.h"
+#endif
 
 namespace pt {
 namespace {
@@ -433,14 +436,15 @@ uint32_t TextureManager::Create(const std::string& name, gpu::Format format, std
     // staging allocation for both 2D and cube textures.
     if (!enhanced && mip_count > 1) {
         const double headroom_mb = QuerySystemMemory().free_physical_mb;
-        uint32_t max_dimension = 2048;
-        if (headroom_mb < 512.0) max_dimension = 64;
-        else if (headroom_mb < 768.0) max_dimension = 128;
-        else if (headroom_mb < 1024.0) max_dimension = 256;
-        else if (headroom_mb < 1536.0) max_dimension = 512;
-        else if (headroom_mb < 2048.0) max_dimension = 1024;
-        if (headroom_mb < 1536.0) memory_short_ = true;
-        if (memory_short_) max_dimension = std::min(max_dimension, 512u);
+        const bool native_bc=compressed_ftex && !decode_bc;
+        bool large_budget=false;
+        if (native_bc && ios_texture_detail_>=2 && headroom_mb>=6144.0 && !memory_short_) {
+            double used=0.0,budget=0.0;
+            device_->DeviceLocalUsage(used,budget);
+            large_budget=std::isfinite(used)&&std::isfinite(budget)&&budget>0.0&&used>=0.0&&used/budget<=0.65;
+        }
+        const uint32_t max_dimension=ios::TextureDimensionCap(headroom_mb,ios_texture_detail_,memory_short_,native_bc,large_budget);
+        ios_texture_cap_=max_dimension;
         while (mip_count > 1 && std::max(mips[0].width, mips[0].height) > max_dimension) {
             if (!drop_largest_mip()) break;
         }
@@ -467,7 +471,9 @@ uint32_t TextureManager::Create(const std::string& name, gpu::Format format, std
         desc.name = enhanced ? "enhanced textures" : "textures";
         return device_->CreateImage(desc, image);
     };
+    bool allocation_retried = false;
     while (!create_image()) {
+        allocation_retried = true;
         if (enhanced) {
             return kWhite;
         }
@@ -484,8 +490,14 @@ uint32_t TextureManager::Create(const std::string& name, gpu::Format format, std
             return kWhite;
         }
     }
-    if (dropped) {
-        LogWarn("texture: {} loaded at {}x{} without its {} largest mips: out of video memory", name, mips[0].width, mips[0].height, dropped);
+    if (dropped && allocation_retried) {
+        LogWarn("texture: {} loaded at {}x{} without its {} largest mips after GPU allocation failure", name, mips[0].width, mips[0].height, dropped);
+    } else if (dropped) {
+        // The memory policy already reports changes to its cap. Do not label
+        // each proactive mip reduction as a GPU allocation failure.
+#ifndef PT_IOS
+        LogInfo("texture: {} loaded at {}x{} without its {} largest mips (memory policy)", name, mips[0].width, mips[0].height, dropped);
+#endif
     }
     const auto aligned_size = [](uint64_t size) { return (size + 15ull) & ~15ull; };
     uint64_t total = 0;
@@ -553,6 +565,9 @@ uint32_t TextureManager::Create(const std::string& name, gpu::Format format, std
             offset += aligned_size(upload_data.size());
         }
     }
+    // The CPU decode scratch is no longer needed once all bytes are copied.
+    // Release it before submission or a synchronous GPU wait on unified memory.
+    if (decode_bc) std::vector<uint8_t>().swap(decoded);
     device_->FlushMapped(staging, 0, total);
     static const bool upload_wait = std::getenv("PT_TEXTURE_UPLOAD_WAIT") != nullptr;
     const auto record_upload = [&](gpu::CommandList& list) {

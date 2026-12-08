@@ -452,6 +452,11 @@ bool Context::Init(SDL_Window* window, bool validation, bool want_hdr) {
     VkPhysicalDeviceRayQueryFeaturesKHR ray_query_features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR};
     VkPhysicalDeviceAccelerationStructureFeaturesKHR acceleration_features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR};
     ray_query = want_ray_query && ray_query_supported;
+#ifdef PT_IOS
+    const auto raster_extensions=device_extensions;
+    const auto raster_chain=features.pNext;
+    const auto raster_bda=features12.bufferDeviceAddress;
+#endif
     if (ray_query) {
         for (const char* name : kRayQueryExtensions) {
             if (std::none_of(device_extensions.begin(), device_extensions.end(), [&](const char* e) { return std::strcmp(e, name) == 0; })) {
@@ -480,7 +485,22 @@ bool Context::Init(SDL_Window* window, bool validation, bool want_hdr) {
     device_info.pQueueCreateInfos = queue_infos.data();
     device_info.enabledExtensionCount = static_cast<uint32_t>(device_extensions.size());
     device_info.ppEnabledExtensionNames = device_extensions.data();
-    const VkResult device_result = creator ? creator->CreateDevice(physical, device_info, device) : vkCreateDevice(physical, &device_info, nullptr, &device);
+    VkResult device_result = creator ? creator->CreateDevice(physical, device_info, device) : vkCreateDevice(physical, &device_info, nullptr, &device);
+#ifdef PT_IOS
+    if (device_result!=VK_SUCCESS && ray_query && !creator) {
+        LogWarn("vulkan: optional ray-query device creation failed ({}); retrying raster-only",vk::ResultName(device_result));
+        device=VK_NULL_HANDLE;
+        ray_query=false;
+        ray_query_supported=false;
+        ray_query_missing="ray-query device initialization failed";
+        features.pNext=raster_chain;
+        features12.bufferDeviceAddress=raster_bda;
+        device_extensions=raster_extensions;
+        device_info.enabledExtensionCount=static_cast<uint32_t>(device_extensions.size());
+        device_info.ppEnabledExtensionNames=device_extensions.data();
+        device_result=vkCreateDevice(physical,&device_info,nullptr,&device);
+    }
+#endif
     if (!Check(device_result, "vkCreateDevice")) {
         return false;
     }
@@ -695,11 +715,20 @@ bool Context::CreateSwapchain(uint32_t width, uint32_t height, bool vsync, bool 
     if (!vsync) {
         const bool immediate = std::find(modes.begin(), modes.end(), VK_PRESENT_MODE_IMMEDIATE_KHR) != modes.end();
         const bool mailbox = std::find(modes.begin(), modes.end(), VK_PRESENT_MODE_MAILBOX_KHR) != modes.end();
+#ifdef PT_IOS
+        // Prefer tear-free nonblocking mailbox when exposed by MoltenVK.
+        present_mode = mailbox ? VK_PRESENT_MODE_MAILBOX_KHR : immediate ? VK_PRESENT_MODE_IMMEDIATE_KHR : VK_PRESENT_MODE_FIFO_KHR;
+#else
         present_mode = immediate ? VK_PRESENT_MODE_IMMEDIATE_KHR : mailbox ? VK_PRESENT_MODE_MAILBOX_KHR : VK_PRESENT_MODE_FIFO_KHR;
+#endif
     }
     LogInfo("vulkan: swapchain present mode {} (v-sync {})",
             present_mode == VK_PRESENT_MODE_IMMEDIATE_KHR ? "immediate" : present_mode == VK_PRESENT_MODE_MAILBOX_KHR ? "mailbox" : "fifo",
             vsync ? "on" : "off");
+#ifdef PT_IOS
+    if (!vsync && present_mode==VK_PRESENT_MODE_FIFO_KHR)
+        LogInfo("ios: non-FIFO presentation unsupported; VSync off request falls back to FIFO");
+#endif
     VkExtent2D extent = caps.currentExtent;
     if (extent.width == 0xFFFFFFFFu) {
         extent.width = std::clamp(width, caps.minImageExtent.width, caps.maxImageExtent.width);
@@ -749,6 +778,7 @@ bool Context::CreateSwapchain(uint32_t width, uint32_t height, bool vsync, bool 
     swapchain.format = chosen.format;
     swapchain.color_space = chosen.colorSpace;
     swapchain.extent = extent;
+    swapchain.present_mode = present_mode;
     swapchain.min_image_count = image_count;
     SetHdrMetadata();
     uint32_t count = 0;

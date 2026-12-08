@@ -4,18 +4,35 @@ namespace pt::ios {
 // NSProcessInfoThermalState: nominal=0, fair=1, serious=2, critical=3.
 struct ThermalPolicy {
     bool reduced = false;
-    double recover_after = 0;
+    bool high_refresh_reduced = false;
+    double cool_since = -1.0;
+    double nominal_since = -1.0;
+    double last_sample = -1.0;
     int FrameLimit(int requested, int thermal, bool low_power, double now) {
+        // A suspended app or a gap in sampling cannot prove continuous cooling.
+        if (last_sample < 0.0 || now < last_sample || now-last_sample > 5.0) cool_since=nominal_since=-1.0;
+        last_sample=now;
         if (thermal >= 2 || low_power) {
-            reduced = true;
-            recover_after = now + 60;
-        } else if (reduced && thermal == 0 && now >= recover_after) {
-            reduced = false;
+            reduced=true;
+            high_refresh_reduced=true;
+            cool_since=nominal_since=-1.0;
+        } else {
+            // A sustained fair/nominal state permits recovery to 60 FPS.
+            // High refresh requires its own continuous nominal interval.
+            if (reduced) {
+                if (cool_since<0.0) cool_since=now;
+                if (now-cool_since>=60.0) reduced=false;
+            }
+            if (thermal==0) {
+                if (nominal_since<0.0) nominal_since=now;
+                if (now-nominal_since>=60.0) high_refresh_reduced=false;
+            } else {
+                high_refresh_reduced=true;
+                nominal_since=-1.0;
+            }
         }
-        // A stable 60 Hz target is preferable to chasing 120 Hz on a
-        // sustained 3D workload; serious thermal state or Low Power Mode drops
-        // to 30 Hz, then recovers only after a full cool-down interval.
-        return std::min(requested > 0 ? requested : 60, reduced ? 30 : 60);
+        const int cap=thermal>=3 ? 20 : reduced ? 30 : (thermal==1 || high_refresh_reduced) ? 60 : 120;
+        return std::min(requested > 0 ? requested : 60, cap);
     }
 };
 }
