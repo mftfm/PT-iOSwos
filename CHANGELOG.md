@@ -2,14 +2,23 @@
 
 Maintained by **MftFM**. This fork is based on IlieBanda's native iOS adaptation of LoreanXavier's Hallway Engine / pt-pc. Versions below identify the iOS fork, not upstream PC releases.
 
-## 0.1.12 — Stabilization candidate
+## 0.1.12.1 — Final intended stabilization candidate
+
+- Restore original raster AO, standard reflections, motion blur, lens effects, bloom, depth of field and film grain controls; retain conservative fresh defaults. Separate saved settings from effective graphics state; optional effects temporarily reduce on memory/thermal pressure and recover after sustained healthy observations.
+- Remove unconditional ray-query disable. Negotiate the original Vulkan acceleration-structure/ray-query path when the driver advertises required features; retry raster-only device creation on optional RT failure and gate individual RT modes by initialized pipelines. Stable MoltenVK 1.4.2 lacks the needed extensions; hardware ray/path tracing is not available in the shipped backend. No experimental driver is bundled.
+- Restore device-reported anisotropy up to 16x and original raster shadow quality with high live headroom; report actual atlas tile, avoid repeated failed atlas growth. Do not permanently classify high-memory hardware as low-tier due to transient startup pressure.
+- Permit Fine native BC mips up to 4096 px only at >=6144 MiB process headroom and <=65% of a known GPU budget. Preserve decoded BC limits. Check texture pressure on every guard sample and apply render ceilings consistently even when broad low-memory status is false.
+- Allow 60 FPS recovery after 60 seconds of continuous fair/nominal thermal observations; high-refresh recovery requires 60 seconds of continuous nominal state. Preserve display, low-power and critical heat limits. Retain the static nonanimated FPS label from 0.1.12.
+- Extend portable policy tests for recovery, memory tiers and future hardware eligibility. Public version 0.1.12.1; Apple bundle version 0.1.12, build 15. CI and physical-device validation required; no release or universal compatibility claim.
+
+## 0.1.12 — Stabilization candidate (build #98)
 
 - Replace the animated FPS button title with a fixed, nonanimated readout updated every second; reset measurement after lifecycle changes.
 - Show real internal scene dimensions and a measured resolution ceiling with the limiting reason. Add intermediate resolution tiers; above-ceiling choices remain preferences rather than promises of immediate allocation.
 - Fix preset recognition when the requested width is clipped to the native display, and consistently reset restricted desktop graphics flags when selecting a mobile preset.
 - Permit larger native BC texture mips in Fine mode only with adequate memory and no pressure. Keep decoded BC caps and release the temporary CPU decode buffer before GPU upload submission.
 - Preserve 20/30/60/90/120 FPS selection, display capability detection, thermal protection, A15 BC fallback and Vulkan descriptor corrections. Explain unsupported graphics options rather than implying universal effect support.
-- Extend regression tests for resolution-limit reasons and compressed texture memory tiers. Public and bundle version 0.1.12, build 14. No release published; full CI and device validation required.
+- Extend regression tests for resolution-limit reasons and compressed texture memory tiers. Public and bundle version 0.1.12, build 14. Build #98 passed CI; device validation of that exact artifact not independently confirmed.
 
 ## 0.1.11.1 — Build hotfix and high-refresh support (build #97)
 
