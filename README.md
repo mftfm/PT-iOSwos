@@ -1,96 +1,109 @@
 <p align="center">
   <img src="docs/branding/rept-banner.svg" alt="RE:P.T. iOS — native compatibility fork maintained by MftFM" width="960">
 </p>
-
 <h1 align="center">RE:P.T. iOS</h1>
-<p align="center"><strong>Native iOS compatibility and performance fork of P.T.</strong><br>Maintained by <a href="https://github.com/mftfm">MftFM</a></p>
+<p align="center"><strong>Native P.T. for iPhone and iPad — compatibility, performance and mobile usability.</strong><br>Maintained by <a href="https://github.com/mftfm">MftFM</a></p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/version-0.1.12.1-777566?style=flat-square" alt="Version 0.1.12.1">
-  <img src="https://img.shields.io/badge/iOS-18%2B-555555?style=flat-square" alt="iOS 18 or newer">
-  <img src="https://img.shields.io/badge/architecture-ARM64-555555?style=flat-square" alt="Native ARM64">
-  <img src="https://img.shields.io/badge/CPU%20JIT-not%20required-60826c?style=flat-square" alt="No CPU JIT required">
-  <img src="https://img.shields.io/badge/iPhone%2013%20mini-A15%20tested-60826c?style=flat-square" alt="Prior builds tested on iPhone 13 mini">
+  <img src="https://img.shields.io/badge/iOS%20%2F%20iPadOS-18%2B-555555?style=flat-square" alt="iOS/iPadOS 18+">
+  <img src="https://img.shields.io/badge/target-A14%2B%20%7C%20M--series-555555?style=flat-square" alt="A14+ and M-series target">
+  <img src="https://img.shields.io/badge/ARM64-no%20CPU%20JIT-60826c?style=flat-square" alt="ARM64, no CPU JIT required">
 </p>
 
 <p align="center">
-  <a href="https://github.com/mftfm/PT-iOSwos/releases">Releases</a> ·
-  <a href="#why-this-fork">Why this fork</a> · <a href="#compatibility">Compatibility</a> ·
-  <a href="#installation">Installation</a> · <a href="#graphics-and-controls">Graphics and controls</a> ·
-  <a href="CHANGELOG.md">Changelog</a> · <a href="#build-from-source">Build</a> · <a href="#credits-and-license">Credits</a>
+  <a href="https://github.com/mftfm/PT-iOSwos/releases">Downloads</a> ·
+  <a href="#compatibility">Compatibility</a> ·
+  <a href="#installation">Installation</a> ·
+  <a href="#graphics-and-performance">Graphics</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
+  <a href="docs/ios.md">Technical notes</a>
 </p>
 
-> **Release status:** 0.1.12.1 is the final intended release candidate, not yet a published stable release. Build #97 (0.1.11.1) passed CI and MftFM reported working gameplay, corrected menus and 60/60 FPS in the initial section on iPhone 13 mini (A15), falling to 30/30 as the phone warmed. Build #98 (0.1.12) passed CI. The new candidate restores raster options and negotiates optional ray features, improves thermal recovery and live memory policy, and retains the nonanimated FPS overlay. It requires its own CI and device tests. The releases page is the place for maintainer-published IPAs; CI artifacts are temporary unsigned builds.
+> **Latest build: 0.1.12.1** — [CI build #99](https://github.com/mftfm/PT-iOSwos/actions/runs/48009935891) passed automated policy tests, iOS compilation and package checks. Earlier fork builds were tested on **iPhone 13 mini (A15)** by MftFM. This exact binary still needs device regression testing; other models are intended targets, not confirmed results.
 
-## Why this fork
+## 🎮 About the project
 
-RE:P.T. continues the original native [IlieBanda/PT-iOS](https://github.com/IlieBanda/PT-iOS) adaptation of [LoreanXavier/pt-pc](https://github.com/LoreanXavier/pt-pc) and Hallway Engine. It is not a new game or an official remaster. Its goal is to make the port usable on more Apple hardware, especially devices where the original renderer failed to launch or displayed only a black screen.
+RE:P.T. is an unofficial native iOS compatibility fork of [IlieBanda/PT-iOS](https://github.com/IlieBanda/PT-iOS), itself based on [LoreanXavier/pt-pc](https://github.com/LoreanXavier/pt-pc) and Hallway Engine. It is not an emulator, a new game, or an official remaster. Its main goal is to make the existing port playable on more Apple devices, with a single IPA that adapts to the hardware instead of requiring a different build for each model.
 
-On MftFM's iPhone 13 mini, the original port encountered a graphics-capability problem. Earlier compatibility attempts launched the game with working audio, input and interactions, but an entirely black screen. The fork subsequently produced visible playable gameplay on the same A15 device.
+The project started because the original port could not render correctly on MftFM's iPhone 13 mini. Early attempts produced a black screen even though sound, movement and interactions were working. The fork subsequently produced visible, playable gameplay on the same device.
 
-A source comparison shows why the old implementation was restrictive:
+The original renderer required Vulkan BC texture compression and used large combined image/sampler bindings. RE:P.T. negotiates BC support, decodes unsupported BC textures to RGBA and corrects descriptor bindings. These combined changes resolved the observed A15 failure; the exact contribution of each change is not isolated.
 
-- The original [Vulkan initialization](https://github.com/IlieBanda/PT-iOS/blob/e68f5bec3c968eca7d99a9ba94e8679bf87e76fa/src/engine/render/vk_context.cpp#L320-L365) required and unconditionally enabled BC texture compression. The fork negotiates that feature and decodes BC1/2/3/5/7 textures to compatible RGBA when necessary.
-- The original [texture manager](https://github.com/IlieBanda/PT-iOS/blob/e68f5bec3c968eca7d99a9ba94e8679bf87e76fa/src/engine/render/texture_manager.cpp#L120-L145) used large combined image/sampler arrays. The fork uses separate Vulkan sampled-image arrays and a shared sampler to match shader bindings and avoid the unnecessary sampler-array pressure.
-- Graphics settings and memory management have been adapted for mobile rather than assuming a desktop workload. The exact individual cause of every black-screen symptom was not isolated; the combined changes resolved the observed problem.
+## ✨ What's included
 
-## What is different
-
-| Area | RE:P.T. improvements |
+| Area | Features |
 | --- | --- |
-| Rendering | Optional BC compression, CPU texture fallback, corrected Vulkan texture/sampler bindings and descriptor initialization |
-| Memory | Headroom-aware texture mip selection, bounded uploads, reduced prefetching, unused asset cleanup, render-target allocation backoff and cautious recovery |
-| Performance | Device-capability-based graphics policy, selectable render widths, sustained frame limits, thermal/Low Power Mode protection, reduced redundant GPU waits and optional diagnostic readbacks |
-| Settings | Performance/Balanced/Quality presets, responsive coalesced resolution and filtering changes, actual vs requested render size, atomic settings writes |
-| Input | Touch joysticks, action/back/zoom/pause, direct Settings and persistent FPS display, physical controller support |
-| Display | Fullscreen native UI with independently scaled scene rendering; optional MetalFX |
-| Build | Native ARM64 iOS 18+, no CPU JIT by design, pinned dependencies, portable policy tests, package checks and build identity |
-| Identity | RE:P.T. Home Screen name, version and MftFM credit in launcher, settings and logs |
+| Compatibility | Native ARM64, BC1/2/3/5/7 fallback, corrected Vulkan texture/sampler bindings, no CPU JIT required |
+| Performance | Device-aware graphics, adaptive resolution, GPU/process memory checks, bounded uploads, unused asset cleanup, pipeline cache reuse |
+| Graphics | Performance/Balanced/Quality/Custom settings, Reduced/Standard/Fine textures, restored raster effects, up to 16x filtering when supported, optional MetalFX |
+| Frame pacing | 20/30/60/90/120 FPS targets, display-aware ceiling, thermal and Low Power Mode protection, recovery after cooling |
+| Controls | Native touch sticks, interact/back/zoom/pause, physical controllers, sensitivity and dead-zone settings |
+| Interface | Direct Settings/FPS buttons, steady nonanimated FPS/resolution readout, actual versus requested resolution, separate Sound and Controls tabs |
+| Reliability | Atomic settings writes, render allocation fallback, recoverable texture pressure, persistent preferences, optional diagnostics, automated build verification |
 
-The underlying desktop snapshot is based on [pt-pc commit d0a9b8f](https://github.com/LoreanXavier/pt-pc/commit/d0a9b8f). This is not a complete port of later PC releases. See the [complete change history](CHANGELOG.md) and [technical notes](docs/ios.md).
+## 📱 Compatibility
 
-## Compatibility
+**Requires iOS/iPadOS 18.0 or later. A14+ or M-series is the recommended hardware target, not a hardcoded model whitelist.** Runtime Vulkan features, available memory and thermal state determine whether the engine can start and which settings it can use.
 
-| Device / platform | Evidence |
+| Device family | Status |
 | --- | --- |
-| iPhone 13 mini (A15) | MftFM reported successful gameplay, visible graphics, touch controls, settings, resolution and FPS counter on prior fork builds |
-| iPhone 16 Pro | Original upstream iOS project reported gameplay/controller testing; not a new fork validation |
-| A14 / other A15 devices | Compatibility improvements intended to help; independent tests still needed |
-| A16 and newer iPhones / M-series iPads | Capability-based policy, not a model whitelist; independent tests still needed |
-| Future Apple GPUs | No hardcoded model requirement; actual Vulkan/Metal capabilities and memory determine eligibility. Not a guarantee of unreleased hardware support |
+| iPhone 13 mini (A15) | ✅ Earlier fork builds device-tested by MftFM |
+| iPhone 12 / 12 mini / 12 Pro / 12 Pro Max (A14) | Intended compatibility; untested, conservative settings |
+| iPhone 13 / 13 Pro / 13 Pro Max, iPhone SE (3rd gen), iPhone 14 / 14 Plus (A15) | Expected target; untested |
+| iPhone 14 Pro / Pro Max, iPhone 15 / 15 Plus (A16) | Expected target; untested |
+| iPhone 15 Pro / Pro Max (A17 Pro) | Expected target; untested |
+| iPhone 16 series, 16e and newer models (A18+), including iPhone 17 family and iPhone Air | Expected target; untested |
+| iPad Air (4th gen), iPad (10th gen) (A14); iPad mini (6th gen) (A15); iPad (A16); iPad mini (A17 Pro) and newer | Expected target; untested |
+| iPad Air / iPad Pro with M1, M2, M3, M4, M5 or later | Expected target; untested; higher settings when memory permits |
+| A12/A12X/A12Z/A13 devices (e.g. iPhone XR/XS/11, iPhone SE 2, older iPads) | Outside recommended target; may install with iOS 18 but graphics support/performance not established |
+| iOS/iPadOS below 18, non-iOS platforms | Not supported by this IPA |
 
-iOS/iPadOS 18.0 or later, ARM64. Sustained FPS, full game completion, all graphics options, and all device families have not been independently verified. Do not equate a successful IPA build with gameplay validation.
+Original upstream reported testing on iPhone 16 Pro; that is not validation of this fork. Earlier A15 testing confirmed visible gameplay, movement/interactions, touch controls and settings; the opening reached 60 FPS and the hallway was limited to around 30 FPS as the device warmed. No full-game completion or universal frame-rate guarantee is claimed.
 
-## Installation
+Apple's [iOS 18](https://support.apple.com/en-us/104985) and [iPadOS 18](https://support.apple.com/en-us/104986) compatibility lists describe OS eligibility, not RE:P.T. gameplay compatibility.
 
-1. Download a maintainer-published IPA from [Releases](https://github.com/mftfm/PT-iOSwos/releases), or an unsigned CI artifact from [Actions](https://github.com/mftfm/PT-iOSwos/actions/workflows/build-ios.yml).
-2. Sign and install the IPA using your authorized sideloading method. No CPU JIT is required by design.
+## 📦 Installation
+
+1. Download the unsigned IPA from [Releases](https://github.com/mftfm/PT-iOSwos/releases), or retrieve the exact [build #99 artifact](https://github.com/mftfm/PT-iOSwos/actions/runs/48009935891/artifacts/16144878945). Verify its accompanying SHA-256 checksum.
+2. Sign and install with an authorized sideloading method. CPU JIT is not required by design.
 3. Launch **RE:P.T.** and import your own extracted US P.T. game dump (CUSA01127) containing:
    - `chunk1.psarc`
    - `texture.qar`
    - `pathid_list_ps4.bin`
-4. Alternatively, copy the three files into the app's `Game` folder in the Files app and relaunch.
+4. Alternatively, copy those three files into the app's `Game` folder in Files and relaunch.
 
-Game archives, keys, saves, the original executable and resource-bearing IPAs are not included. Do not distribute copyrighted game assets. The bundle identifier and internal Documents/Game and Documents/P.T. paths are preserved for existing installs; whether an upgrade preserves data also depends on signing identity. Back up your game data and saves before reinstalling.
+Game archives, keys, saves and original game executables are not included. Back up your game data and saves before reinstalling; retaining the same bundle identifier does not guarantee data preservation if the signing identity changes.
 
-## Graphics and controls
+## Graphics and performance
 
-| Preset | Requested scene width | FPS ceiling |
+| Preset | Requested 3D scene width | FPS target |
 | --- | ---: | ---: |
 | Performance | 960 px | 30 |
 | Balanced | 1280 px | 60 |
 | Quality | 1600 px / 1920 px on eligible hardware | 60 |
+| Custom | User selection, subject to safe limits | 20–120 |
 
-The values are targets, not performance benchmarks. The engine considers reported installed RAM, actual process allocation headroom, GPU budget, display size and thermal state. Optional 2304/2560 px widths require high memory/GPU headroom. The native output remains fullscreen even if the internal resolution is reduced. Manual FPS targets are 20/30/60/90/120. The actual ceiling depends on the native display capability (unknown display falls back to 60), thermal state and power mode. Fair thermals cap high-refresh requests at 60, serious heat or Low Power Mode at 30, critical heat at 20. Menus are capped at 60; 60 FPS can recover after 60 seconds of continuous fair/nominal thermals, and higher refresh requires a separate continuous nominal interval. Low Power Mode and serious/critical heat still take priority. Higher rates are opt-in targets, not verified performance or display-refresh guarantees.
+**Start with Balanced**, or Performance on memory-constrained devices. Try Fine textures with a restart if the image is blurry. High-memory devices can request larger internal widths (2304/2560 px) and retain native compressed textures up to 4096 px when live memory and GPU budgets allow. These are maximum requests, not guaranteed effective settings. The UI remains at native resolution while the 3D scene scales independently.
 
-- Left stick: movement. Right stick: camera.
-- A: confirm/interact. B: back. ZOOM: hold R3. Pause: menu.
-- Settings: in-game graphics settings, separate Sound and Controls tabs, touch/gamepad look sensitivity and dead zone. FPS: persistent toggle showing measured/allowed FPS and internal resolution. Display settings report the active cap reason, maximum display refresh, GPU frame time and actual presentation mode. The FPS readout is a static label updated once per second without fades; changes to native UI sharpness are not expected when changing the internal scene resolution. Choices above the current safe ceiling are marked limited, and the settings note identifies memory, GPU budget or allocation recovery constraints. VSync and high-FPS requests persist after restart.
-- Texture quality: Reduced, Standard and Fine alter the maximum source mip allowed on new texture loads. Restart after changing texture detail to reload cached textures. Available memory and allocation failures still limit quality. Fine permits larger native BC source mips (up to 4096 px only with substantial live process/GPU budget); CPU-decoded BC retains its safe ceilings. Raster AO, standard reflections, bloom, depth of field, motion blur, lens distortion and ghosts are selectable, with temporary memory/thermal reductions that do not erase preferences. Shadow atlas and anisotropy are limited by actual capability/memory. The original Vulkan ray/path-tracing code remains present, and optional features are requested only when supported by the driver; current stable MoltenVK 1.4.2 does not provide the necessary ray-query/acceleration-structure extensions. Apple hardware ray tracing alone does not make these Vulkan modes available. VSync defaults to on; turning it off requests a supported non-FIFO mode and may fall back to FIFO.
-- Optional MetalFX can improve or reduce performance depending on device and scene. Start with it off and compare in the same scene.
-- See [diagnostics and troubleshooting](docs/ios.md). For full GPU render-health dumps, create `render-diagnostics.txt` under the internal `Documents/P.T.` directory and relaunch. Remove it for normal gameplay.
+- **Graphics effects:** ambient occlusion, standard reflections, bloom, depth of field, motion blur, lens distortion, lens ghosts, film grain and shadow settings are selectable. Optional effects may temporarily reduce under pressure; preferences are retained.
+- **FPS:** select 20/30/60/90/120. A 60 Hz device cannot display 120 FPS. ProMotion-capable displays can request higher targets, subject to iOS and actual rendering throughput. Serious thermal state or Low Power Mode caps at 30; critical heat at 20. Recovery to 60 requires sustained fair/nominal thermals, and higher refresh requires sustained nominal thermals.
+- **Textures:** Reduced/Standard/Fine affect newly loaded mip levels; restart after changing quality. Decoded BC textures retain conservative memory ceilings.
+- **MetalFX:** optional on supported hardware. Compare off/on in the same scene.
+- **Ray tracing / path tracing:** the original engine code and feature negotiation are preserved. The bundled stable MoltenVK 1.4.2 does not expose the Vulkan acceleration-structure/ray-query features required by this engine. Hardware ray tracing in Apple silicon alone is insufficient. Unsupported desktop-only technologies are not bundled.
 
-## Build from source
+### Controls
+
+| Control | Action |
+| --- | --- |
+| Left / right stick | Move / look |
+| A / B | Confirm or interact / back |
+| ZOOM | Hold R3 |
+| Pause | Game menu |
+| Settings | Graphics, sound, sensitivity and controller settings |
+| FPS | Toggle steady measured/allowed FPS and internal resolution |
+
+## 🔧 Build from source
 
 On Intel or Apple Silicon macOS with Xcode and the iOS SDK:
 
@@ -99,21 +112,22 @@ brew install cmake ninja vulkan-headers shaderc vulkan-loader
 ./script/build_ios.sh
 ```
 
-Local build output: `dist/PT-iOS-unsigned.ipa` (internal legacy filename). GitHub Actions performs C++ policy tests, compiles the iOS target, audits CPU-JIT-related symbols, checks metadata and IPA integrity, and uploads an unsigned package with version, commit and SHA-256. Dependencies: SDL 3.4.22, Whisper 1.9.6, MoltenVK 1.4.2 (archive checksum verified), plus the existing pinned dependencies. No signing credentials are shipped.
+Local output: `dist/PT-iOS-unsigned.ipa`. GitHub Actions runs portable C++ policy tests, compiles the iOS engine, verifies package identity/integrity and audits CPU-JIT-related symbols. The CI package includes an unsigned IPA, SHA-256, commit identity, validation report and credits. Pinned dependencies include SDL 3.4.22, Whisper 1.9.6 and MoltenVK 1.4.2.
 
-See [Actions](https://github.com/mftfm/PT-iOSwos/actions/workflows/build-ios.yml), [release notes](CHANGELOG.md), and [release checklist](docs/release.md).
+- [Build #99](https://github.com/mftfm/PT-iOSwos/actions/runs/48009935891) — version 0.1.12.1, commit [bd2f811f](https://github.com/mftfm/PT-iOSwos/commit/bd2f811f6c577d4ce882e37ef281273b389471e5)
+- [Complete changelog](CHANGELOG.md) · [Technical documentation](docs/ios.md) · [Release checklist](docs/release.md)
 
-## Report an issue
+## 🐛 Troubleshooting and feedback
 
-Please include your device model, iOS version, exact RE:P.T. version or Git commit, graphics preset, actual FPS/resolution and the relevant logs from the internal `Documents/P.T.` folder. Describe whether audio and controls work, whether the menu appears, and whether the issue occurs after a cold launch or settings change. Do not upload game archives or private information.
+Report the device, iOS version, exact build, graphics preset, actual FPS/resolution, thermal-limit reason and logs from internal `Documents/P.T.`. If the screen is black, mention whether menus, sound and touch still work. For a full GPU render-health dump, create `render-diagnostics.txt` in that folder and restart; remove it afterward for normal performance. Do not upload private information or copyrighted game data.
 
 ## Credits and license
 
-- **[MftFM](https://github.com/mftfm)** — RE:P.T. fork maintainer, compatibility development direction, iPhone 13 mini testing, graphics and usability improvements, build/release maintenance.
-- **[IlieBanda](https://github.com/IlieBanda/PT-iOS)** — original iOS adaptation and device testing.
-- **[LoreanXavier](https://github.com/LoreanXavier/pt-pc)** — original PC port, engine and game implementation. **Built on Hallway Engine by LoreanXavier.**
+- **[MftFM](https://github.com/mftfm)** — RE:P.T. maintainer, compatibility development, mobile optimization, iPhone 13 mini testing and releases.
+- **[IlieBanda](https://github.com/IlieBanda/PT-iOS)** — original iOS adaptation.
+- **[LoreanXavier](https://github.com/LoreanXavier/pt-pc)** — original PC port and engine. **Built on Hallway Engine by LoreanXavier.**
 - OpenAI-assisted development and debugging; SDL, MoltenVK, Lua, Whisper, fonts and other contributors retain their respective credits and licenses.
 
-The [MIT license](LICENSE) and original copyright notices of this older source snapshot are retained. The later upstream PC releases have their own licensing terms; this fork does not import their new GPL-licensed code. Third-party dependencies retain their respective licenses. The RE:P.T. banner is an original text/geometry design; the previously supplied promotional artwork remains separately attributed in [branding notes](docs/branding/README.md).
+The older upstream [pt-pc snapshot](https://github.com/LoreanXavier/pt-pc/commit/d0a9b8f) retains its [MIT license](LICENSE); newer PC releases with different licensing are not imported. Third-party notices and [branding attribution](docs/branding/README.md) are preserved.
 
 P.T. and its original content belong to their respective rights holders, including Konami. RE:P.T. is an unofficial fan-maintained compatibility fork and is not affiliated with or endorsed by Konami or Kojima Productions.
