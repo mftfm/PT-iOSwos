@@ -36,11 +36,11 @@
 | **Rendering** | Vulkan through MoltenVK, with optional MetalFX temporal upscaling. |
 | **Input** | Touch controls through an SDL virtual Xbox-style gamepad, plus physical controllers. |
 | **Display** | Reduced scene resolution with the phone's aspect ratio; fullscreen output and a separate UI canvas. |
-| **Frame rate** | Up to a 120 FPS ceiling, with thermal and power management. Sustained performance depends on the device and scene. |
+| **Frame rate** | Up to a 60 FPS ceiling (20/30/60 selectable), with thermal and power management. Sustained performance depends on the device and scene. |
 
 ## Status
 
-Earlier builds have been launched and played on an **iPhone 16 Pro**, including with a **DualShock 4**. Latest touch, fullscreen, and MetalFX changes still need physical-device verification. MetalFX can reduce performance and remains optional. Mac renderer tests and successful cross-builds do not establish iPhone FPS or full game completion.
+Earlier builds have been launched and played on an **iPhone 16 Pro**, including with a **DualShock 4**. The user confirmed that build #88 runs on an A15 iPhone and subsequently reported that the latest adaptive-graphics build works. The corresponding source baselines are preserved in [`stable/ios-build-88-a15`](https://github.com/mftfm/PT-iOSwos/tree/stable/ios-build-88-a15) and [`stable/ios-build-91`](https://github.com/mftfm/PT-iOSwos/tree/stable/ios-build-91). Build #91's artifact identity has not been independently confirmed. The 0.1.7 candidate adds dependency and settings fixes and still requires CI and device validation. MetalFX is optional and can reduce performance. Full game completion, sustained FPS and additional device families remain unverified.
 
 This is an iOS adaptation of the original project, not an independent recreation of its engine. The source snapshot is based on upstream commit [`d0a9b8f`](https://github.com/LoreanXavier/pt-pc/commit/d0a9b8f).
 
@@ -48,14 +48,14 @@ This is an iOS adaptation of the original project, not an independent recreation
 
 ## Build
 
-Requirements: Apple silicon Mac, Xcode with the iOS SDK, CMake, Ninja, and the Vulkan headers/tools. The current target is ARM64, iOS 18 or newer.
+Requirements: Intel or Apple silicon Mac, Xcode with the iOS SDK, CMake, Ninja, and the Vulkan headers/tools. The current target is ARM64, iOS 18 or newer.
 
 ```sh
 brew install cmake ninja vulkan-headers shaderc vulkan-loader
 ./script/build_ios.sh
 ```
 
-The build script fetches a SHA-256-pinned MoltenVK iOS release and the upstream dependencies. It produces `dist/PT-iOS-unsigned.ipa`, **without the game**. Sign it for your own device before installing. No signing credentials are included.
+The build script fetches MoltenVK 1.4.2 (SHA-256 verified), SDL 3.4.22 and Whisper 1.9.6 along with the other pinned dependencies. GitHub Actions produces a downloadable unsigned IPA, build commit, checksum and static validation report retained for 30 days. See [CI builds](https://github.com/mftfm/PT-iOSwos/actions/workflows/build-ios.yml). It produces `dist/PT-iOS-unsigned.ipa`, **without the game**. Sign it for your own device before installing. No signing credentials are included.
 
 At first launch, import your own extracted US P.T. dump (CUSA01127), containing:
 
@@ -67,7 +67,7 @@ Imported resources and saves stay on the device. See [iOS build notes and valida
 
 ## Controls
 
-Left stick moves; right stick looks. **A** confirms/interacts, **B** goes back, **ZOOM** holds R3, and the pause button opens the menu. Touch controls reset on cancellation and application/window transitions. Touch sensitivity and multi-touch behavior are still being tested.
+Left stick moves; right stick looks. **A** confirms/interacts, **B** goes back, **ZOOM** holds R3, and the pause button opens the menu. **Settings** opens the in-game graphics settings; **FPS** toggles the rendered-frame-rate and resolution display. Touch controls reset on cancellation and application/window transitions. Touch sensitivity and multi-touch behavior are still being tested.
 
 ## Credits and license
 
