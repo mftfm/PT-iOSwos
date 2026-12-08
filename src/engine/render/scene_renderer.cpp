@@ -90,17 +90,23 @@ const char* DebugViewNames() {
 bool SceneRenderer::EnsureShadowTarget() {
     const vk::AllocTag tag("shadow atlas");
     uint32_t tile = graphics.shadow_quality<=1?512u:graphics.shadow_quality==2?1024u:2048u;
-#if defined(PT_IOS)
-    // The default 8192x8192 D32 atlas costs about 256 MiB. On iPhones this
-    // steals too much of the app's resident-memory budget before stage assets load.
-    tile = std::min(tile, 1024u);
-#endif
+// iOS passes an effective shadow quality from its memory-aware policy.
+    // Keep allocation fallback here for any device that cannot create the atlas.
     tile = std::min(tile, shadow_tile_cap_);
     uint32_t size=tile*4;
     if(shadow_.Valid() && shadow_.Extent().width==size) return true;
     RenderTarget replacement;
     while(!CreateTarget(replacement,kDepthFormat,{size,size},gpu::ImageUsage::DepthStencilAttachment|gpu::ImageUsage::Sampled,gpu::Aspect::Depth)) {
-        if(shadow_.Valid() || tile<=512u) return shadow_.Valid();
+        if(shadow_.Valid()) {
+            // Avoid retrying a failed upscale every frame. Preserve the valid
+            // atlas and allow smaller user-selected quality immediately.
+            if (shadow_.Extent().width<size) {
+                shadow_tile_cap_=std::min(shadow_tile_cap_,shadow_.Extent().width/4u);
+                LogWarn("graphics: retaining existing shadow atlas after failed quality increase");
+            }
+            return true;
+        }
+        if(tile<=512u) return false;
         tile/=2;
         size=tile*4;
         shadow_tile_cap_=tile;
