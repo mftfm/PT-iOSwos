@@ -2,7 +2,16 @@
 
 Maintained by **MftFM**. This fork is based on IlieBanda's native iOS adaptation of LoreanXavier's Hallway Engine / pt-pc. Versions below identify the iOS fork, not upstream PC releases.
 
-## 0.1.10 — RE:P.T. (release candidate)
+## 0.1.11 — Hallway FPS and graphics controls (release candidate)
+
+- Fix iOS-only early return that incorrectly routed Sound and Controls to Upscaling. Always expose gamepad sensitivity on the virtual touch controller path.
+- Restore Reduced/Standard/Fine texture detail controls and apply them to actual source mip loading. Increase normal low-memory mip ceilings cautiously, retain emergency caps and allow new texture loads to recover after 60 seconds of verified memory/GPU headroom.
+- Reuse the same measured runtime safety limits for manual resolution changes and automatic memory reduction; permit safe manual increases instead of permanently clamping to an earlier reduced width.
+- Avoid duplicate software 60 FPS pacing on a verified 59–60 Hz FIFO display, preserve user VSync selection across restarts, prefer advertised mailbox then immediate mode when disabled, and fall back to FIFO when necessary. Lower FPS and thermal/power limits remain intact.
+- FPS overlay reports rendered/allowed FPS; Display settings show actual cap reason, GPU time and negotiated presentation mode. New policy regression cases cover memory tiers, pressure recovery and pacing.
+- Build #95 (0.1.10) passed CI. User reports 60 FPS in the initial section but ~28–30 FPS in the hallway, blurry textures and settings routing problems. The root cause of the FPS drop remains to be verified on-device. No 60 FPS guarantee or full regression validation yet.
+
+## 0.1.10 — RE:P.T.
 
 - New project name, custom repository banner, Home Screen and launcher identity, maintainer credit in settings/logs, consistent engine/bundle version 0.1.10 (bundle build 11).
 - Thermal limiter requires a continuous 60 seconds of nominal temperature before recovering from throttling; serious heat/Low Power Mode limit 30 FPS, critical heat limits 20 FPS. App suspension does not count toward cooldown.
