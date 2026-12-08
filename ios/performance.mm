@@ -28,6 +28,11 @@ bool PTIOSConsumeMemoryWarning() {
     return g_ios_memory_warning.exchange(false, std::memory_order_acq_rel);
 }
 
+static int g_effective_frame_limit=60;
+static const char* g_frame_limit_reason="Normal";
+int PTIOSGetEffectiveFrameLimit() { return g_effective_frame_limit; }
+const char* PTIOSGetFrameLimitReason() { return g_frame_limit_reason; }
+
 int PTIOSFrameLimit(int requested) {
     static pt::ios::ThermalPolicy policy;
     static double next_poll = 0;
@@ -41,6 +46,8 @@ int PTIOSFrameLimit(int requested) {
         next_poll = now + 1;
     }
     const int effective = policy.FrameLimit(requested, thermal, low_power, now);
+    g_effective_frame_limit=effective;
+    g_frame_limit_reason=thermal>=3 ? "Critical thermal state" : low_power ? "Low Power Mode" : thermal>=2 ? "Serious thermal state" : policy.reduced ? "Thermal cooldown" : "Normal";
     static int last_thermal = -1;
     static int last_requested = -1;
     static int last_effective = -1;
