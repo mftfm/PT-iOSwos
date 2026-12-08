@@ -5,6 +5,8 @@
 #include "input_display_policy.h"
 
 static SDL_Joystick* touchPad;
+static bool settingsRequested = false;
+static bool fpsEnabled = false;
 static void ResetPad() {
     if (!touchPad) return;
     for (int axis=0;axis<SDL_GAMEPAD_AXIS_COUNT;++axis) SDL_SetJoystickVirtualAxis(touchPad,axis,axis>=SDL_GAMEPAD_AXIS_LEFT_TRIGGER ? -32768 : 0);
@@ -59,6 +61,8 @@ static void ResetPad() {
 @property(nonatomic) PTStick* left;
 @property(nonatomic) PTStick* right;
 @property(nonatomic) NSMutableArray<UIButton*>* buttons;
+@property(nonatomic,strong) UIButton* settingsButton;
+@property(nonatomic,strong) UIButton* fpsButton;
 @end
 static __weak PTControls* activeControls;
 @implementation PTControls
@@ -83,10 +87,27 @@ static __weak PTControls* activeControls;
             [button addTarget:self action:@selector(up:) forControlEvents:UIControlEventTouchUpInside|UIControlEventTouchUpOutside|UIControlEventTouchCancel|UIControlEventTouchDragExit];
             [self addSubview:button]; [self.buttons addObject:button];
         }
+        self.settingsButton=[UIButton buttonWithType:UIButtonTypeSystem];
+        [self.settingsButton setTitle:@"Settings" forState:UIControlStateNormal];
+        [self.settingsButton addTarget:self action:@selector(openSettings) forControlEvents:UIControlEventTouchUpInside];
+        self.settingsButton.accessibilityLabel=@"Game settings";
+        self.fpsButton=[UIButton buttonWithType:UIButtonTypeSystem];
+        [self.fpsButton setTitle:@"FPS" forState:UIControlStateNormal];
+        [self.fpsButton addTarget:self action:@selector(toggleFPS) forControlEvents:UIControlEventTouchUpInside];
+        self.fpsButton.accessibilityLabel=@"Toggle frame rate display";
+        for (UIButton* button in @[self.settingsButton,self.fpsButton]) {
+            [button setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+            button.titleLabel.font=[UIFont monospacedDigitSystemFontOfSize:11 weight:UIFontWeightMedium];
+            button.backgroundColor=[UIColor colorWithWhite:0 alpha:0.35];
+            button.layer.cornerRadius=9;
+            [self addSubview:button];
+        }
         for (NSNotificationName name in @[UIApplicationWillResignActiveNotification,UIApplicationDidEnterBackgroundNotification,UIApplicationDidBecomeActiveNotification,UIDeviceOrientationDidChangeNotification,UIWindowDidResignKeyNotification])
             [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(reset) name:name object:nil];
     } return self;
 }
+- (void)openSettings { settingsRequested=true; }
+- (void)toggleFPS { fpsEnabled=!fpsEnabled; if (!fpsEnabled) [self.fpsButton setTitle:@"FPS" forState:UIControlStateNormal]; }
 - (void)reset { ResetPad(); [self.left reset]; [self.right reset]; for (UIButton* b in self.buttons) { b.highlighted=NO; b.selected=NO; } }
 - (void)didMoveToWindow { [super didMoveToWindow]; if (!self.window) [self reset]; }
 - (void)dealloc { [NSNotificationCenter.defaultCenter removeObserver:self]; ResetPad(); }
@@ -100,6 +121,8 @@ static __weak PTControls* activeControls;
     self.buttons[1].frame=CGRectMake(w-s.right-60,h-s.bottom-48,44,36);
     self.buttons[2].frame=CGRectMake(w-s.right-128,h-s.bottom-216,72,40);
     self.buttons[3].frame=CGRectMake(w-s.right-60,s.top+16,44,36);
+    self.settingsButton.frame=CGRectMake(s.left+16,s.top+16,64,32);
+    self.fpsButton.frame=CGRectMake(s.left+86,s.top+16,132,32);
 }
 @end
 static bool EnsureTouchGamepad(void) {
@@ -185,5 +208,25 @@ void PTAttachTouchControls(SDL_Window* window) {
     }
     if (host.subviews.lastObject!=controls) {
         [host bringSubviewToFront:controls];
+    }
+}
+
+// These functions are used from the SDL/UIKit main thread only.
+bool PTIOSConsumeSettingsRequest() {
+    const bool requested=settingsRequested;
+    settingsRequested=false;
+    return requested;
+}
+void PTIOSRecordFrame(int width, int height) {
+    static Uint64 started=0;
+    static unsigned frames=0;
+    if (!fpsEnabled || !activeControls) { started=0; frames=0; return; }
+    const Uint64 now=SDL_GetTicksNS();
+    if (!started || now-started>3000000000ull) { started=now; frames=0; return; }
+    ++frames;
+    if (now-started>=1000000000ull) {
+        const double fps=double(frames)*1e9/double(now-started);
+        [activeControls.fpsButton setTitle:[NSString stringWithFormat:@"%.0f FPS · %d×%d",fps,width,height] forState:UIControlStateNormal];
+        started=now; frames=0;
     }
 }
