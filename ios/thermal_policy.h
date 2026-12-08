@@ -4,18 +4,25 @@ namespace pt::ios {
 // NSProcessInfoThermalState: nominal=0, fair=1, serious=2, critical=3.
 struct ThermalPolicy {
     bool reduced = false;
-    double recover_after = 0;
+    double nominal_since = -1.0;
+    double last_sample = -1.0;
     int FrameLimit(int requested, int thermal, bool low_power, double now) {
+        // A suspended app or a gap in sampling cannot prove continuous cooling.
+        if (last_sample < 0.0 || now < last_sample || now-last_sample > 5.0) nominal_since=-1.0;
+        last_sample=now;
         if (thermal >= 2 || low_power) {
-            reduced = true;
-            recover_after = now + 60;
-        } else if (reduced && thermal == 0 && now >= recover_after) {
-            reduced = false;
+            reduced=true;
+            nominal_since=-1.0;
+        } else if (reduced) {
+            if (thermal != 0) nominal_since=-1.0;
+            else {
+                if (nominal_since<0.0) nominal_since=now;
+                if (now-nominal_since>=60.0) reduced=false;
+            }
         }
-        // A stable 60 Hz target is preferable to chasing 120 Hz on a
-        // sustained 3D workload; serious thermal state or Low Power Mode drops
-        // to 30 Hz, then recovers only after a full cool-down interval.
-        return std::min(requested > 0 ? requested : 60, reduced ? 30 : 60);
+        // Critical temperature warrants a lower ceiling than serious heat.
+        const int cap=thermal>=3 ? 20 : reduced ? 30 : 60;
+        return std::min(requested > 0 ? requested : 60, cap);
     }
 };
 }
