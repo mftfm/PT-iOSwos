@@ -1,0 +1,96 @@
+name: Publish verified REPT 0.1.12.1 prerelease
+on:
+  push:
+    branches:
+      - publish/v0.1.12.1
+    paths:
+      - '.github/workflows/publish-0.1.12.1.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: publish-rept-v0.1.12.1
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'mftfm/PT-iOSwos' && github.ref == 'refs/heads/publish/v0.1.12.1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: mftfm/PT-iOSwos
+      BUILD_SHA: bd2f811f6c577d4ce882e37ef281273b389471e5
+      RUN_ID: '48009935891'
+      ARTIFACT_ID: '16144878945'
+      TAG: v0.1.12.1
+    steps:
+      - name: Confirm exact successful build and artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID" | jq -e --arg sha "$BUILD_SHA" '.head_sha == $sha and .conclusion == "success"'
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID" | jq -e --arg sha "$BUILD_SHA" --argjson run "$RUN_ID" '.name == "REPT-iOS-0.1.12.1-unsigned" and .expired == false and .workflow_run.id == $run and .workflow_run.head_sha == $sha'
+      - name: Retrieve exact CI package
+        uses: actions/download-artifact@v4
+        with:
+          name: REPT-iOS-0.1.12.1-unsigned
+          run-id: 48009935891
+          github-token: ${{ github.token }}
+          path: release-package
+      - name: Verify IPA and publish pre-release
+        shell: bash
+        run: |
+          set -euo pipefail
+          IPA_NAME=REPT-iOS-0.1.12.1-unsigned.ipa
+          mapfile -t ipas < <(find release-package -type f -name "$IPA_NAME")
+          test "${#ipas[@]}" -eq 1
+          ipa="${ipas[0]}"
+          dir="$(dirname "$ipa")"
+          test "$(cat "$dir/REPT-iOS-commit.txt")" = "$BUILD_SHA"
+          (cd "$dir" && sha256sum -c "$IPA_NAME.sha256")
+          python3 - "$ipa" <<'PY'
+          import sys, zipfile, plistlib
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert z.testzip() is None
+              names = z.namelist()
+              plist = [n for n in names if n.startswith('Payload/') and n.count('/') == 2 and n.endswith('.app/Info.plist')]
+              assert len(plist) == 1
+              info = plistlib.loads(z.read(plist[0]))
+              assert info['REPTReleaseVersion'] == '0.1.12.1'
+              assert info['CFBundleVersion'] == '15'
+              assert info['CFBundleShortVersionString'] == '0.1.12'
+              assert info['MinimumOSVersion'] == '18.0'
+              assert not any(n.lower().endswith(('/chunk1.psarc','/texture.qar','/pathid_list_ps4.bin')) for n in names)
+          PY
+          cat > /tmp/release-notes.md <<'NOTES'
+          ## RE:P.T. iOS v0.1.12.1
+          
+          Native ARM64, no CPU JIT required. Maintained by **MftFM**; based on IlieBanda's native iOS port and LoreanXavier's Hallway Engine / pt-pc.
+          
+          ### What's new
+          - Restored raster ambient occlusion, reflections, bloom, depth of field, motion blur, lens effects and full film grain controls.
+          - Capability-based graphics settings, adaptive resolution, native compressed texture quality and temporary memory/thermal protection that preserves preferences.
+          - 20/30/60/90/120 FPS targets, display-aware limits, improved thermal recovery, static FPS/resolution readout.
+          - A15 BC texture fallback and corrected Vulkan texture/sampler bindings, responsive settings, touch controls and optional MetalFX retained.
+          - Original ray/path-tracing negotiation restored; bundled MoltenVK 1.4.2 does not expose the required Vulkan ray-query features. Hardware RT is not available in this package.
+          
+          ### Compatibility
+          - Intended: iPhone 12 series and newer (A14+), iPhone SE 3, A14+ iPads and M-series iPads, on iOS/iPadOS 18+.
+          - Previously tested by MftFM: iPhone 13 mini (A15); earlier fork builds resolved the black screen and ran with touch controls, graphics and settings.
+          - Build #99 passed automated policy tests, iOS compilation and package checks. This exact IPA has not yet been confirmed on a physical device. Other models and sustained 60/120 FPS are unverified. A12/A13 devices are outside the recommended target.
+          - One unsigned IPA for iPhone/iPad; actual graphics options and performance depend on capabilities, available memory and temperature.
+          
+          ### Install
+          Sign and install the IPA with an authorized sideloading method. Import your own extracted US P.T. game data (CUSA01127): chunk1.psarc, texture.qar, pathid_list_ps4.bin. Game assets are not included. Back up existing saves/data first.
+          
+          Build: [#99](https://github.com/mftfm/PT-iOSwos/actions/runs/48009935891) · commit `bd2f811f6c577d4ce882e37ef281273b389471e5` · public version 0.1.12.1 / Apple bundle 0.1.12 (15). Verify the accompanying SHA-256 checksum before signing.
+          
+          Credits: MftFM (fork maintenance and A15 testing), IlieBanda (original iOS adaptation), LoreanXavier (Hallway Engine). Original MIT snapshot and third-party notices retained. Unofficial fan project, not affiliated with Konami or Kojima Productions.
+          NOTES
+          if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite." >&2
+            exit 1
+          fi
+          gh release create "$TAG" "$ipa" "$dir/$IPA_NAME.sha256" "$dir/REPT-iOS-commit.txt" --repo "$GH_REPO" --target "$BUILD_SHA" --prerelease --title "RE:P.T. iOS v0.1.12.1 — Compatibility & stabilization" --notes-file /tmp/release-notes.md
+          gh release view "$TAG" --repo "$GH_REPO" --json url,isPrerelease,assets,tagName
