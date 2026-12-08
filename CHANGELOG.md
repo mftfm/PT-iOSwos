@@ -1,0 +1,43 @@
+# RE:P.T. iOS changelog
+
+Maintained by **MftFM**. This fork is based on IlieBanda's native iOS adaptation of LoreanXavier's Hallway Engine / pt-pc. Versions below identify the iOS fork, not upstream PC releases.
+
+## 0.1.10 — RE:P.T. (release candidate)
+
+- New project name, custom repository banner, Home Screen and launcher identity, maintainer credit in settings/logs, consistent engine/bundle version 0.1.10 (bundle build 11).
+- Thermal limiter requires a continuous 60 seconds of nominal temperature before recovering from throttling; serious heat/Low Power Mode limit 30 FPS, critical heat limits 20 FPS. App suspension does not count toward cooldown.
+- Atomic iOS settings writes preserve the previous file if an incomplete write or rename fails.
+- Extended thermal regression tests and consistent release metadata; versioned CI artifact and build checksum. Preserve bundle identifier and internal data paths.
+- Updated installation, compatibility, credits, troubleshooting and release documentation. No new renderer rewrite or dependency upgrade; retain the A15-tested fixes.
+
+## 0.1.9 — Responsive settings
+
+- Coalesce resolution and texture filtering adjustments after 180 ms; avoid redundant fullscreen reconfiguration.
+- Show requested vs actual render target and MetalFX input; immediate FPS toggle acknowledgement and 0.5 s sampling.
+- Capability-based eligibility, opt-in 2304/2560 px widths with measured memory/GPU budget, safe fallback tiers. No chipset-name whitelist.
+- Full GPU readback diagnostics now opt-in. Build #94, commit 14324596, passed CI and packaged successfully; device test of that exact artifact not independently verified.
+
+## 0.1.8 — Mobile polish
+
+- Performance/Balanced/Quality graphics presets; restrict unsupported desktop options.
+- Reduce scene resolution after failed render-target allocation; cautiously restore in menu after healthy memory and temperature observations; stop automatic growth after allocation failure.
+- Persistent FPS display, actual render dimensions, clearer texture memory diagnostics, automated C++17 regression gate.
+- Build #93, commit 94d6770b, passed policy tests, iOS build and archive checks. MftFM reported successful gameplay and functioning settings, resolution and FPS controls on the iPhone 13 mini.
+
+## 0.1.7 — Dependency and settings fixes
+
+- SDL 3.4.22 and Whisper 1.9.6; keep MoltenVK 1.4.2.
+- Preserve explicit MetalFX selection, enforce graphics limits before GPU changes, persist adaptive settings, correct dependency cache handling.
+- Build #92 was cancelled during compilation; changes were included in later successful build #93.
+
+## Earlier A14/A15/A16 compatibility work (0.1.6 source series)
+
+- Optional BC feature negotiation; BC1/2/3/5/7 CPU decode fallback preserving BC5 channels, native compressed path when supported.
+- Separate Vulkan sampled-image/sampler descriptors, shared sampler, descriptor limit negotiation and initialization safeguards, avoid redundant descriptor rewrites.
+- Adaptive memory caps, mip reductions, bounded staging uploads, reduced prefetching, unused asset cleanup, native fullscreen and independent scene/UI resolution, diagnostic target readbacks.
+- Build #88 (c1425988) passed CI and was reported working on A15 after earlier black-screen builds. Subsequent build #91 source added touch Settings/FPS access and adaptive quality tiers; user reported the adaptive version working but its exact artifact identity was not independently recovered.
+- Reliable Intel/Apple Silicon CI configuration, verified package checksums and commit identity; artifact retention increased to 30 days.
+
+## Validation scope
+
+The observed A15 compatibility failure was resolved in prior tested builds. The exact contribution of each individual graphics fix is not isolated. A14, other A15/A16/A17 and M-series models need independent verification; higher resolution options are experimental. A passing build is not proof of sustained FPS or full game completion. The current 0.1.10 release candidate requires its own CI and physical-device regression test.
