@@ -2654,8 +2654,9 @@ public:
         resolution.enabled = true;
         const auto actual=app_.renderer.RenderExtent();
         const auto& upscale=app_.scene.UpscaleStatistics();
+        const bool different=static_cast<int>(actual.width)!=s.display.width || static_cast<int>(actual.height)!=s.display.height;
         resolution.note = std::format("Requested {} x {} | scene {} x {}{}",s.display.width,s.display.height,actual.width,actual.height,
-            app_.ios_render_change.pending ? " (applying...)" : " (memory limited if different)");
+            app_.ios_render_change.pending ? " (applying...)" : different ? " (limited)" : "");
         if (upscale.active) resolution.note += std::format(" | MetalFX input {} x {}",upscale.render.width,upscale.render.height);
 #else
         resolution.enabled = mode != 1;
@@ -3194,6 +3195,11 @@ public:
             if (value < 0 || value >= static_cast<int>(sizes.size())) {
                 return;
             }
+#ifdef PT_IOS
+            if (s.display.width==sizes[value].x && s.display.height==sizes[value].y &&
+                app_.options.width==static_cast<uint32_t>(sizes[value].x) &&
+                app_.options.height==static_cast<uint32_t>(sizes[value].y)) return;
+#endif
             s.display.width = sizes[value].x;
             s.display.height = sizes[value].y;
 #ifdef PT_IOS
