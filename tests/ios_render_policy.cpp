@@ -28,6 +28,11 @@ int main() {
     assert(Preset(2,true).width==1920 && Preset(2,true).bloom);
 
     // Generic capabilities, not a chipset or model-name whitelist.
+    assert(!HigherQualityHardware(4096,4096));
+    assert(HigherQualityHardware(8192,512));
+    assert(HigherQualityHardware(16384,1024));
+    assert(!HigherQualityHardware(0,3072));
+    assert(HigherQualityHardware(0,4096));
     assert(!HigherQualityEligible(4096,4096));
     assert(!HigherQualityEligible(8192,2048));
     assert(HigherQualityEligible(8192,3072));
