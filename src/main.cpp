@@ -10,6 +10,8 @@ void PTIOSRecordFrame(int width, int height);
 #include "../ios/render_policy.h"
 bool PTIOSCanRestoreQuality();
 int PTIOSFrameLimit(int requested);
+int PTIOSGetEffectiveFrameLimit();
+const char* PTIOSGetFrameLimitReason();
 bool PTIOSConsumeMemoryWarning();
 void PTIOSUseFullscreen(SDL_Window* window);
 #endif
@@ -2673,6 +2675,7 @@ public:
                                    : s.display.vsync ? "pc_note_vsync" : "pc_note_vsync_off"));
 #ifdef PT_IOS
         pt::game::PcSettingRow cap = Row(kFpsLimit, "pc_fps_limit", {"20","30","60"}, 2, "pc_note_fps_limit");
+        cap.note=std::format("Active limit: {} FPS ({}) | GPU: {:.1f} ms. 60 FPS requires a frame under 16.7 ms.",PTIOSGetEffectiveFrameLimit(),PTIOSGetFrameLimitReason(),app_.scene.Stats().gpu_ms);
         if (s.display.fps_limit == 20) cap.value=0;
         else if (s.display.fps_limit == 30) cap.value=1;
         else if (s.display.fps_limit != 60 && s.display.fps_limit > 0) {
@@ -2764,7 +2767,7 @@ public:
 #ifdef PT_IOS
         // The mobile build has no desktop frame-generation or neural-rendering helpers.
         if (page_ == kUpscalingPage) return {std::move(upscaling)};
-#endif
+#else
         pt::game::PcSettingRow frame_generation = Row(kFrameGeneration, "pc_frame_generation", {"pc_off", "FSR 3", "DLSS", "MetalFX", "XeSS"},
                                                       static_cast<int>(u.frame_generation), "pc_note_frame_generation");
         std::string fg_reason;
@@ -2901,6 +2904,7 @@ public:
             out.push_back(std::move(neural_section));
             return out;
         }
+#endif
         pt::game::PcSettingSection sound{"pc_section_sound", 1, {}};
         pt::game::PcSettingRow volume = Row(kVolume, "pc_volume", {}, std::clamp(static_cast<int>(std::lround(s.audio.volume * 10.0f)), 0, 20), "");
         for (int i = 0; i <= 20; ++i) {
@@ -2952,11 +2956,12 @@ public:
         }
 
         pt::game::PcSettingSection controls{"pc_section_controls", 0, {}};
-        if (input_.Prompts().device == pt::PromptDevice::Keyboard
 #ifdef PT_IOS
-            && false // touch is a virtual gamepad even when prompts show keyboard
+        const bool keyboard_controls=false; // touch uses the virtual gamepad
+#else
+        const bool keyboard_controls=input_.Prompts().device == pt::PromptDevice::Keyboard;
 #endif
-        ) {
+        if (keyboard_controls) {
             pt::game::PcSettingRow mouse = Row(kMouse, "pc_mouse", {}, Nearest(kMouseSteps, s.input.mouse_sensitivity), "");
             for (const float step : kMouseSteps) {
                 mouse.values.push_back(StepText(step));
