@@ -4471,7 +4471,7 @@ private:
         auto detail=Row(kTextureDetail,"pc_texture_detail",{"pc_detail_reduced","pc_preset_original","pc_detail_fine"},g.texture_detail,"pc_note_texture_detail");
 #ifdef PT_IOS
         detail.values={"Reduced","Standard","Fine"};
-        detail.note=std::format("New texture loads: last mip cap {} px. Memory limits apply; restart to reload existing textures.",app_.textures.TextureCap());
+        detail.note=std::format("Last load cap: {} px{}. New textures only; restart to reload existing textures.",app_.textures.TextureCap(),app_.textures.MemoryPressure()?" (memory pressure)":"");
 #endif
         textures.rows.push_back(std::move(detail));
         return {std::move(textures)};
@@ -7104,8 +7104,9 @@ int RunGame(App& app, pt::Vfs& vfs) {
                 const bool needs_render_scale = false;
 #endif
 #ifdef PT_IOS
-                if (app.ios_texture_recovery.Sample(SDL_GetTicksNS()*1e-9,sampled_headroom,
-                    guard_vram_used,guard_vram_budget,low || memory_warning) && app.textures.MemoryPressure()) {
+                if (!app.textures.MemoryPressure()) app.ios_texture_recovery={};
+                else if (app.ios_texture_recovery.Sample(SDL_GetTicksNS()*1e-9,sampled_headroom,
+                    guard_vram_used,guard_vram_budget,low || memory_warning)) {
                     app.textures.SetMemoryPressure(false);
                     pt::LogInfo("ios: texture pressure recovered; higher mips allowed for new loads");
                 }
@@ -7117,8 +7118,10 @@ int RunGame(App& app, pt::Vfs& vfs) {
                         pt::LogInfo("memory: room again; predictive stage prefetch remains disabled on iOS");
                     } else {
 #ifdef PT_IOS
-                        if (memory_warning || sampled_headroom<768.0 || (guard_vram_budget>0 && guard_vram_used/guard_vram_budget>=0.95))
+                        if (memory_warning || sampled_headroom<768.0 || (guard_vram_budget>0 && guard_vram_used/guard_vram_budget>=0.95)) {
+                            app.ios_texture_recovery={};
                             app.textures.SetMemoryPressure(true);
+                        }
 #else
                         app.textures.SetMemoryPressure(true);
 #endif
