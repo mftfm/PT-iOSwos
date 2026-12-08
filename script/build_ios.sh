@@ -54,15 +54,7 @@ python3 - "$INFO_PLIST" "$BUILD/generated/pt_version.h" <<'PY'
 import pathlib, plistlib, re, sys
 info = plistlib.loads(pathlib.Path(sys.argv[1]).read_bytes())
 header = pathlib.Path(sys.argv[2]).read_text()
-match = re.search(r'^#define PT_VERSION "([^\"]+)"
-python3 "$ROOT/script/audit_nojit.py" "$BUILD/PT.app" > "$ROOT/build/ios-validation.json"
-if [ -n "$GAME_DIR" ]; then
-  OUTPUT="$ROOT/dist/PT-iOS-with-game-unsigned.ipa"
-else
-  OUTPUT="$ROOT/dist/PT-iOS-unsigned.ipa"
-fi
-python3 "$ROOT/script/package_ios.py" "$BUILD/PT.app" "$OUTPUT"
-, header, re.M)
+match = re.search(r'^#define PT_VERSION "([^"]+)"$', header, re.M)
 assert match and match.group(1) == info['CFBundleShortVersionString'], 'Engine and bundle version mismatch'
 assert info['CFBundleDisplayName'] == 'RE:P.T.', 'Unexpected display name'
 assert info['CFBundleIdentifier'] == 'dev.local.pt.ios', 'Unexpected bundle identifier'
