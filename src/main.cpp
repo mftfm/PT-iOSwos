@@ -4,6 +4,8 @@
 #else
 void PTInitTouchGamepad(void);
 void PTAttachTouchControls(SDL_Window* window);
+bool PTIOSConsumeSettingsRequest();
+void PTIOSRecordFrame(int width, int height);
 #include "../ios/input_display_policy.h"
 int PTIOSFrameLimit(int requested);
 bool PTIOSConsumeMemoryWarning();
@@ -1650,6 +1652,24 @@ void SyncNeuralToggle(App& app) {
     }
 }
 
+#ifdef PT_IOS
+// Freeze the quality ceiling at startup; current headroom is still checked when
+// choosing resolution and by the existing runtime memory guard. Do not select
+// a profile from the phone's name or assume all installed RAM is available.
+static bool IOSHigherQualityDevice() {
+    static const bool eligible = SDL_GetSystemRAM() >= 7500 && pt::QuerySystemMemory().free_physical_mb >= 3072.0;
+    return eligible;
+}
+static int IOSStartupWidthCap(double headroom_mb) {
+    if (headroom_mb < 512.0) return 960;
+    if (headroom_mb < 768.0) return 1088;
+    if (headroom_mb < 1024.0) return 1216;
+    if (headroom_mb < 1536.0) return 1344;
+    if (headroom_mb < 2048.0) return 1472;
+    return IOSHigherQualityDevice() && headroom_mb >= 3072.0 ? 1920 : 1600;
+}
+#endif
+
 void ApplyGraphicsSettings(App& app) {
 #ifdef PT_IOS
     // Persisted PC settings can contain Ultra/RT/enhanced-texture options from
@@ -1660,7 +1680,8 @@ void ApplyGraphicsSettings(App& app) {
     auto cap = [&](int& value, int maximum) {
         if (value > maximum) { value = maximum; capped = true; }
     };
-    cap(mobile.shadow_quality, 1);
+    const bool higher_quality = IOSHigherQualityDevice();
+    cap(mobile.shadow_quality, higher_quality ? 2 : 1);
     cap(mobile.anisotropy, 8);
     cap(mobile.texture_detail, 1);
     if (mobile.enhanced_textures || mobile.ambient_occlusion || mobile.reflections || mobile.bloom ||
@@ -1673,16 +1694,18 @@ void ApplyGraphicsSettings(App& app) {
     mobile.enhanced_textures = false;
     mobile.ambient_occlusion = false;
     mobile.reflections = false;
-    mobile.bloom = false;
-    mobile.depth_of_field = false;
+    if (!higher_quality) {
+        mobile.bloom = false;
+        mobile.depth_of_field = false;
+    }
     mobile.motion_blur = false;
     mobile.lens_distortion = false;
     mobile.lens_ghosts = false;
     mobile.ray_quality = 0;
-    mobile.film_grain = std::min(mobile.film_grain, 0.25f);
+    mobile.film_grain = std::min(mobile.film_grain, higher_quality ? 0.75f : 0.25f);
     app.settings.ray_tracing = pt::AppSettings::RayTracing{};
     if (capped) {
-        pt::LogInfo("ios: applied stable mobile graphics caps (ray tracing/enhanced textures/post effects off, low shadows, 8x anisotropy max)");
+        pt::LogInfo("ios: applied {} mobile graphics caps (ray tracing/enhanced textures off, 8x anisotropy max)", higher_quality ? "higher-quality" : "conservative");
     }
 #endif
     const auto& g=app.settings.graphics;
@@ -2583,10 +2606,19 @@ public:
                                    dlssg_vsync ? "pc_note_vsync_dlssg"
                                    : metalfx_vsync ? "pc_note_vsync_metalfx"
                                    : s.display.vsync ? "pc_note_vsync" : "pc_note_vsync_off"));
+#ifdef PT_IOS
+        pt::game::PcSettingRow cap = Row(kFpsLimit, "pc_fps_limit", {"20","30","60"}, 2, "pc_note_fps_limit");
+        if (s.display.fps_limit == 20) cap.value=0;
+        else if (s.display.fps_limit == 30) cap.value=1;
+        else if (s.display.fps_limit != 60 && s.display.fps_limit > 0) {
+            cap.values.push_back(std::to_string(s.display.fps_limit)); cap.value=3;
+        }
+#else
         pt::game::PcSettingRow cap = Row(kFpsLimit, "pc_fps_limit", {"pc_unlimited","30","60","90","120","144","165","240","360"}, 0, "pc_note_fps_limit");
         constexpr int fps_caps[] = {0,30,60,90,120,144,165,240,360};
         for (int i=0;i<9;++i) if (fps_caps[i]==s.display.fps_limit) cap.value=i;
         if (s.display.fps_limit>0 && cap.value==0) { cap.values.push_back(std::to_string(s.display.fps_limit)); cap.value=9; }
+#endif
         cap.wrap=false;
         display.rows.push_back(std::move(cap));
         const bool hdr_available = app_.display_hdr != 0;
@@ -3100,6 +3132,14 @@ public:
 #ifdef PT_IOS
             s.display.fullscreen=1;
             PTIOSUseFullscreen(app_.window);
+            int native_w=0,native_h=0;
+            if (app_.window && SDL_GetWindowSizeInPixels(app_.window,&native_w,&native_h) && native_w>0 && native_h>0) {
+                const int width=std::min(s.display.width,IOSStartupWidthCap(pt::QuerySystemMemory().free_physical_mb));
+                const auto actual=pt::ios::FitRenderWidth(native_w,native_h,width);
+                app_.options.width=static_cast<uint32_t>(actual.width);
+                app_.options.height=static_cast<uint32_t>(actual.height);
+                pt::LogInfo("ios: requested render width {}, effective {}x{}",s.display.width,actual.width,actual.height);
+            }
 #else
             if (app_.window && s.display.fullscreen == 0) {
                 SDL_SetWindowSize(app_.window, s.display.width, s.display.height);
@@ -3120,8 +3160,13 @@ public:
             s.vr.turn = std::clamp(value, 0, 1);
             break;
         case kFpsLimit: {
+#ifdef PT_IOS
+            constexpr int limits[] = {20,30,60};
+            if(value>=0 && value<3) s.display.fps_limit = limits[value];
+#else
             constexpr int limits[] = {0,30,60,90,120,144,165,240,360};
             if(value>=0 && value<9) s.display.fps_limit = limits[value];
+#endif
             break;
         }
         case kHdr:
@@ -5632,7 +5677,11 @@ int RunGame(App& app, pt::Vfs& vfs) {
         if (vr && !ending_outro) {
             vr->ApplyControls(game, polled, (ui_ready && ui.MenuOpen()) || lisa_date != nullptr, vr->ScreenMode(game), dt);
         }
-        if (polled.pc_settings && !freecam) {
+        bool open_pc_settings=polled.pc_settings;
+#ifdef PT_IOS
+        open_pc_settings = PTIOSConsumeSettingsRequest() || open_pc_settings;
+#endif
+        if (open_pc_settings && !freecam) {
             if (options.dev_ui && app.window) {
                 toggle_settings();
             } else if (ui_ready) {
@@ -6687,6 +6736,7 @@ int RunGame(App& app, pt::Vfs& vfs) {
             const auto part_t5 = std::chrono::steady_clock::now();
             app.renderer.EndFrame(app.window != nullptr);
 #ifdef PT_IOS
+            PTIOSRecordFrame(static_cast<int>(app.options.width),static_cast<int>(app.options.height));
             // Frame 30 is still the loading scene on this device. Probe only after
             // the demo releases control and gameplay has been stable for four seconds.
             static bool ios_render_capture_attempted = false;
@@ -6812,7 +6862,7 @@ int RunGame(App& app, pt::Vfs& vfs) {
                 const bool memory_warning = PTIOSConsumeMemoryWarning();
                 const double sampled_headroom = pt::QuerySystemMemory().free_physical_mb;
                 const auto render_width_cap = [](double headroom_mb, double gpu_used_mb, double gpu_budget_mb) -> uint32_t {
-                    uint32_t cap = 1600;
+                    uint32_t cap = IOSHigherQualityDevice() && headroom_mb >= 3072.0 ? 1920 : 1600;
                     if (headroom_mb < 512.0) cap = 640;
                     else if (headroom_mb < 768.0) cap = 768;
                     else if (headroom_mb < 1024.0) cap = 896;
@@ -7547,12 +7597,15 @@ int main(int argc, char** argv) {
             const double headroom_mb = pt::QuerySystemMemory().free_physical_mb;
             // Keep native-resolution UI/presentation, but scale the scene target
             // to the app's real process headroom instead of device-name heuristics.
-            int memory_width_cap = 1600;
-            if (headroom_mb < 512.0) memory_width_cap = 960;
-            else if (headroom_mb < 768.0) memory_width_cap = 1088;
-            else if (headroom_mb < 1024.0) memory_width_cap = 1216;
-            else if (headroom_mb < 1536.0) memory_width_cap = 1344;
-            else if (headroom_mb < 2048.0) memory_width_cap = 1472;
+            const bool higher_quality = IOSHigherQualityDevice();
+            const int memory_width_cap = IOSStartupWidthCap(headroom_mb);
+            if (!settings_loaded && higher_quality) {
+                app.settings.display.width=1920;
+                app.settings.graphics.shadow_quality=2;
+                app.settings.graphics.bloom=true;
+                app.settings.graphics.film_grain=0.5f;
+            }
+            pt::LogInfo("ios: quality tier {} ({} MiB RAM, {:.0f} MB app headroom)",higher_quality ? "higher-quality" : "conservative",SDL_GetSystemRAM(),headroom_mb);
             const int requested_width = std::min(app.settings.display.width, memory_width_cap);
             const auto size=pt::ios::FitRenderWidth(native_width,native_height,requested_width);
             app.options.width=size.width; app.options.height=size.height;
