@@ -814,6 +814,11 @@ void MountMods(App& app) {
 }
 
 void RequestEnhancedTextures(App& app, bool enabled) {
+#ifdef PT_IOS
+    // Do not start a desktop texture helper from a preset or a hidden settings route.
+    if (enabled) pt::LogWarn("ios: desktop enhanced texture generation is unavailable");
+    enabled = false;
+#endif
     app.texture_requested = enabled;
     if (!enabled) {
         app.texture_job.Cancel();
@@ -1684,8 +1689,8 @@ void ApplyGraphicsSettings(App& app) {
     cap(mobile.shadow_quality, higher_quality ? 2 : 1);
     cap(mobile.anisotropy, 8);
     cap(mobile.texture_detail, 1);
-    if (mobile.enhanced_textures || mobile.ambient_occlusion || mobile.reflections || mobile.bloom ||
-        mobile.depth_of_field || mobile.motion_blur || mobile.lens_distortion || mobile.lens_ghosts ||
+    if (mobile.enhanced_textures || mobile.ambient_occlusion || mobile.reflections ||
+        (!higher_quality && (mobile.bloom || mobile.depth_of_field)) || mobile.motion_blur || mobile.lens_distortion || mobile.lens_ghosts ||
         mobile.ray_quality > 0 || app.settings.ray_tracing.shadows > 0 ||
         app.settings.ray_tracing.ambient_occlusion || app.settings.ray_tracing.contact_shadows ||
         app.settings.ray_tracing.reflections) {
@@ -2589,12 +2594,16 @@ public:
         const std::vector<glm::ivec2> sizes = WindowSizes();
         for (size_t i = 0; i < sizes.size(); ++i) {
             resolution.values.push_back(std::format("{} x {}", sizes[i].x, sizes[i].y));
+#ifdef PT_IOS
+            if (sizes[i].x == s.display.width) resolution.value = static_cast<int>(i);
+#else
             if (sizes[i] == glm::ivec2(s.display.width, s.display.height)) resolution.value = static_cast<int>(i);
+#endif
         }
         resolution.wrap = false;
 #ifdef PT_IOS
         resolution.enabled = true;
-        resolution.note = "ios_render_resolution";
+        resolution.note = std::format("Scene: {} x {}. Larger sizes are limited by memory; output stays fullscreen.", app_.options.width, app_.options.height);
 #else
         resolution.enabled = mode != 1;
 #endif
@@ -3094,7 +3103,8 @@ public:
         pt::AppSettings& s = app_.settings;
         pt::UpscaleSettings& u = app_.scene.upscale;
 #ifdef PT_IOS
-        if (id == kDisplayMode) return;
+        if (id == kDisplayMode || id == kVrMode || id == kRenderingApi || id == kHdr ||
+        id == kFrameGeneration || id == kRayReconstruction) return;
 #endif
         if (id >= kModFirst) {
             if (app_.mods && id - kModFirst < static_cast<int>(app_.mods->mods.size())) {
@@ -3134,7 +3144,15 @@ public:
             PTIOSUseFullscreen(app_.window);
             int native_w=0,native_h=0;
             if (app_.window && SDL_GetWindowSizeInPixels(app_.window,&native_w,&native_h) && native_w>0 && native_h>0) {
-                const int width=std::min(s.display.width,IOSStartupWidthCap(pt::QuerySystemMemory().free_physical_mb));
+                const double headroom=pt::QuerySystemMemory().free_physical_mb;
+                double used=0.0,budget=0.0;
+                app_.renderer.Gpu().DeviceLocalUsage(used,budget);
+                int limit=IOSStartupWidthCap(headroom);
+                if (headroom<1536.0 || (budget>0.0 && used/budget>=0.88)) {
+                    // A settings change must not undo an emergency downscale.
+                    limit=std::min(limit,static_cast<int>(app_.options.width));
+                }
+                const int width=std::min(s.display.width,limit);
                 const auto actual=pt::ios::FitRenderWidth(native_w,native_h,width);
                 app_.options.width=static_cast<uint32_t>(actual.width);
                 app_.options.height=static_cast<uint32_t>(actual.height);
@@ -3325,6 +3343,10 @@ public:
         case kGraphicsPreset: {
             std::string reason;
             pt::ApplyGraphicsPreset(s,static_cast<pt::GraphicsPreset>(std::clamp(value,0,4)),app_.scene.RayTracingSupported(reason));
+#ifdef PT_IOS
+            // Clamp the preset before GPU state changes or optional helper startup.
+            ApplyGraphicsSettings(app_);
+#endif
             app_.textures.SetAnisotropy(s.graphics.anisotropy);
             RequestEnhancedTextures(app_,s.graphics.enhanced_textures);
             break;
@@ -3384,7 +3406,10 @@ public:
             break;
         case kAnisotropy:
             s.graphics.anisotropy = kAnisotropySteps[std::clamp(value, 0, static_cast<int>(std::size(kAnisotropySteps)) - 1)];
-            app_.textures.SetAnisotropy(s.graphics.anisotropy);
+#ifdef PT_IOS
+            s.graphics.anisotropy=std::min(s.graphics.anisotropy,8);
+#endif
+            s.graphics.anisotropy=app_.textures.SetAnisotropy(s.graphics.anisotropy);
             break;
         case kEnhancedTextures:
             RequestEnhancedTextures(app_, value == 1);
@@ -4457,7 +4482,7 @@ private:
         std::vector<glm::ivec2> choices;
         int w=0,h=0;
         if (!app_.window || !SDL_GetWindowSizeInPixels(app_.window,&w,&h) || w<=0 || h<=0) { w=app_.settings.display.width; h=app_.settings.display.height; }
-        for (int width : {854,960,1280,1600,1920,w,app_.settings.display.width}) {
+        for (int width : {640,768,854,960,1280,1600,1920,w,app_.settings.display.width,static_cast<int>(app_.options.width)}) {
             const auto size=pt::ios::FitRenderWidth(w,h,width);
             choices.emplace_back(size.width,size.height);
         }
@@ -7489,7 +7514,9 @@ int main(int argc, char** argv) {
     app.settings.display.hdr = false;
     app.settings.display.vsync = true;
     app.settings.vr.enabled = false;
-    app.settings.upscaling.upscaler = "off";
+    // MetalFX is the only supported optional upscaler on iOS. Preserve an
+    // explicit selection; all desktop-only choices still fall back to Off.
+    if (app.settings.upscaling.upscaler != "metalfx") app.settings.upscaling.upscaler = "off";
     app.settings.upscaling.frame_generation = "off";
     app.settings.upscaling.neural_rendering = "off";
     app.settings.upscaling.ray_reconstruction = false;
@@ -7599,7 +7626,7 @@ int main(int argc, char** argv) {
             // to the app's real process headroom instead of device-name heuristics.
             const bool higher_quality = IOSHigherQualityDevice();
             const int memory_width_cap = IOSStartupWidthCap(headroom_mb);
-            if (!settings_loaded && higher_quality) {
+            if (!settings_loaded && higher_quality && !options.size_set) {
                 app.settings.display.width=1920;
                 app.settings.graphics.shadow_quality=2;
                 app.settings.graphics.bloom=true;
@@ -7609,6 +7636,14 @@ int main(int argc, char** argv) {
             const int requested_width = std::min(app.settings.display.width, memory_width_cap);
             const auto size=pt::ios::FitRenderWidth(native_width,native_height,requested_width);
             app.options.width=size.width; app.options.height=size.height;
+            if (!settings_loaded) {
+                // The first save precedes UIKit drawable discovery. Persist the final
+                // profile and aspect-correct requested dimensions for the next launch.
+                const auto requested=pt::ios::FitRenderWidth(native_width,native_height,app.settings.display.width);
+                app.settings.display.width=requested.width;
+                app.settings.display.height=requested.height;
+                pt::SaveAppSettings(app.settings_path,app.settings);
+            }
             pt::LogInfo("ios: native {}x{}, scene {}x{}, app headroom {:.0f} MB (adaptive render scale; UI stays native)",
                         native_width,native_height,size.width,size.height,headroom_mb);
         }
