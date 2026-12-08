@@ -9,6 +9,7 @@ void PTIOSRecordFrame(int width, int height, int cap);
 #include "../ios/input_display_policy.h"
 #include "../ios/render_policy.h"
 bool PTIOSCanRestoreQuality();
+bool PTIOSThermalEffectsLimited();
 int PTIOSFrameLimit(int requested, SDL_Window* window, bool menu);
 int PTIOSGetDisplayMaxHz();
 int PTIOSGetEffectiveFrameLimit();
@@ -683,6 +684,7 @@ struct App {
     pt::ios::RenderChange ios_render_change;
     pt::ios::RenderChange ios_sampler_change;
     pt::ios::TexturePressureRecovery ios_texture_recovery;
+    pt::ios::EffectsPressure ios_effects_pressure;
     pt::ios::WidthLimit ios_width_limit{0,pt::ios::WidthLimitReason::Memory};
 #endif
     pt::update::Checker updates;
@@ -1735,46 +1737,38 @@ static int IOSPresetIndex(const App& app) {
 
 void ApplyGraphicsSettings(App& app) {
 #ifdef PT_IOS
-    // Persisted PC settings can contain Ultra/RT/enhanced-texture options from
-    // another platform. They are not safe defaults for a unified-memory phone.
-    // Enforce a stable mobile renderer profile before wiring any GPU passes.
-    auto& mobile = app.settings.graphics;
-    bool capped = false;
-    auto cap = [&](int& value, int maximum) {
-        if (value > maximum) { value = maximum; capped = true; }
-    };
-    const bool higher_quality = IOSHigherQualityDevice();
-    cap(mobile.shadow_quality, higher_quality ? 2 : 1);
-    cap(mobile.anisotropy, 8);
+    // Keep saved preferences separate from temporary runtime reductions.
+    // The safe mobile defaults remain unchanged; optional raster passes can
+    // be selected on any device, with pressure-driven fallback.
+    auto& mobile=app.settings.graphics;
+    mobile.enhanced_textures=false; // desktop helper is not bundled on iOS
+    mobile.shadow_quality=std::clamp(mobile.shadow_quality,0,IOSHigherQualityDevice()?2:1);
+    mobile.anisotropy=std::clamp(mobile.anisotropy,0,16);
     mobile.texture_detail=std::clamp(mobile.texture_detail,0,2);
+    mobile.film_grain=std::clamp(mobile.film_grain,0.0f,1.0f);
     app.textures.SetTextureDetail(mobile.texture_detail);
-    if (mobile.enhanced_textures || mobile.ambient_occlusion || mobile.reflections ||
-        (!higher_quality && (mobile.bloom || mobile.depth_of_field)) || mobile.motion_blur || mobile.lens_distortion || mobile.lens_ghosts ||
-        mobile.ray_quality > 0 || app.settings.ray_tracing.shadows > 0 ||
-        app.settings.ray_tracing.ambient_occlusion || app.settings.ray_tracing.contact_shadows ||
-        app.settings.ray_tracing.reflections) {
-        capped = true;
+    auto effective=app.settings;
+    const bool reduced=app.ios_effects_pressure.reduced;
+    if (reduced) {
+        effective.graphics.ambient_occlusion=false;
+        effective.graphics.reflections=false;
+        effective.graphics.bloom=false;
+        effective.graphics.depth_of_field=false;
+        effective.graphics.motion_blur=false;
+        effective.graphics.lens_distortion=false;
+        effective.graphics.lens_ghosts=false;
+        effective.graphics.shadow_quality=std::min(effective.graphics.shadow_quality,1);
     }
-    mobile.enhanced_textures = false;
-    mobile.ambient_occlusion = false;
-    mobile.reflections = false;
-    if (!higher_quality) {
-        mobile.bloom = false;
-        mobile.depth_of_field = false;
-    }
-    mobile.motion_blur = false;
-    mobile.lens_distortion = false;
-    mobile.lens_ghosts = false;
-    mobile.ray_quality = 0;
-    mobile.film_grain = std::min(mobile.film_grain, higher_quality ? 0.75f : 0.25f);
-    app.settings.ray_tracing = pt::AppSettings::RayTracing{};
-    if (capped) {
-        pt::LogInfo("ios: applied {} mobile graphics caps (ray tracing/enhanced textures off, 8x anisotropy max)", higher_quality ? "higher-quality" : "conservative");
-    }
-#endif
+    const auto& g=effective.graphics;
+    app.scene.graphics=g;
+    // The engine's optional RT pipelines must actually initialize before
+    // any ray/path tracing request becomes effective.
+    app.scene.raytracing=(!reduced && app.scene.RayTracingReady()) ? RayTracingFromApp(effective) : pt::RayTracingSettings{};
+#else
     const auto& g=app.settings.graphics;
     app.scene.graphics=g;
     app.scene.raytracing=RayTracingFromApp(app.settings);
+#endif
     app.scene.toggles.shadows=g.shadow_quality>0 || app.scene.raytracing.shadows || app.scene.raytracing.contact_shadows;
     {
         const auto& rt=app.scene.raytracing;
@@ -3428,6 +3422,8 @@ public:
             s.graphics.lens_distortion=false;
             s.graphics.lens_ghosts=false;
             s.graphics.enhanced_textures=false;
+            s.graphics.ray_quality=0;
+            s.ray_tracing=pt::AppSettings::RayTracing{};
             ApplyGraphicsSettings(app_);
             app_.ios_sampler_change.Queue(SDL_GetTicksNS()*1e-9);
             IOSQueueRequestedResolution(app_);
@@ -3495,7 +3491,6 @@ public:
         case kAnisotropy:
             s.graphics.anisotropy = kAnisotropySteps[std::clamp(value, 0, static_cast<int>(std::size(kAnisotropySteps)) - 1)];
 #ifdef PT_IOS
-            s.graphics.anisotropy=std::min(s.graphics.anisotropy,8);
             app_.ios_sampler_change.Queue(SDL_GetTicksNS()*1e-9);
 #else
             s.graphics.anisotropy=app_.textures.SetAnisotropy(s.graphics.anisotropy);
@@ -4412,8 +4407,13 @@ private:
         const auto& s=app_.settings;
         const auto& g=s.graphics;
         std::string reason;
-        const bool supported=app_.scene.RayTracingSupported(reason);
+        const bool driver_supported=app_.scene.RayTracingSupported(reason);
         const bool ready=app_.scene.RayTracingReady();
+#ifdef PT_IOS
+        const bool supported=driver_supported&&ready;
+#else
+        const bool supported=driver_supported;
+#endif
         const int rt_shadows=supported?s.ray_tracing.shadows:0;
         const bool rt_ao=supported&&s.ray_tracing.ambient_occlusion;
         const bool rt_reflections=supported&&s.ray_tracing.reflections;
@@ -4422,7 +4422,9 @@ private:
         pt::game::PcSettingSection lighting{"pc_graphics_lighting",0,{}};
         std::vector<std::string> shadow_values{"pc_off","pc_preset_low","pc_preset_medium","pc_preset_original"};
 #ifdef PT_IOS
-        shadow_values.resize(IOSHigherQualityDevice()?3:2);
+        // Keep indices compatible with the original shadow setter when RT is available.
+        if(supported){shadow_values.push_back("pc_rt_sharp_long");shadow_values.push_back("pc_rt_soft_long");}
+        else shadow_values.resize(IOSHigherQualityDevice()?3:2);
 #else
         if(supported){shadow_values.push_back("pc_rt_sharp_long");shadow_values.push_back("pc_rt_soft_long");}
 #endif
@@ -4431,7 +4433,8 @@ private:
         auto contact=RtSwitchRow(kRtContact,"pc_rt_contact",s.ray_tracing.contact_shadows,"pc_note_rt_contact");
         if(path){contact.note="pc_note_in_path_tracing";contact.enabled=false;}
 #ifdef PT_IOS
-        contact.enabled=false; contact.note="Unavailable: the mobile Vulkan renderer does not enable ray tracing.";
+        contact.enabled=supported&&!path;
+        if (!supported) contact.note=driver_supported?"Ray tracing pipeline initialization failed.":std::format("Unavailable: {}",reason);
 #endif
         lighting.rows.push_back(std::move(contact));
         std::vector<std::string> traced{"pc_off","pc_standard"};
@@ -4439,13 +4442,13 @@ private:
         auto ao=Row(kRasterAo,"pc_rt_ao",traced,rt_ao?2:g.ambient_occlusion?1:0,note(rt_ao,"pc_note_ao"));
         ao.wrap=false;ao.enabled=!path;
 #ifdef PT_IOS
-        ao.enabled=false; ao.note="Disabled in this iOS renderer for memory and performance stability.";
+        if(app_.ios_effects_pressure.reduced) ao.note="Temporarily reduced by memory/thermal protection; preference retained.";
 #endif
         lighting.rows.push_back(std::move(ao));
         auto reflections=Row(kRasterReflections,"pc_reflections",std::move(traced),rt_reflections?2:g.reflections?1:0,note(rt_reflections,"pc_note_reflections"));
         reflections.wrap=false;reflections.enabled=!path;
 #ifdef PT_IOS
-        reflections.enabled=false; reflections.note="Disabled in this iOS renderer for memory and performance stability.";
+        if(app_.ios_effects_pressure.reduced) reflections.note="Temporarily reduced by memory/thermal protection; preference retained.";
 #endif
         lighting.rows.push_back(std::move(reflections));
         std::vector<std::string> ray_values{"pc_ray_balanced","pc_preset_high","pc_preset_ultra"};
@@ -4454,7 +4457,8 @@ private:
         auto quality=Row(kRayQuality,"pc_ray_quality",std::move(ray_values),supported?ray_index:std::min(ray_index,2),"pc_note_ray_quality");
         quality.enabled=supported&&(rt_shadows>0||rt_ao||rt_reflections||path);
 #ifdef PT_IOS
-        quality.enabled=false; quality.note="Ray tracing is not enabled in this mobile build.";
+        quality.enabled=supported;
+        if (!supported) quality.note=driver_supported?"Ray tracing pipeline initialization failed.":std::format("Unavailable: {}",reason);
 #endif
         lighting.rows.push_back(std::move(quality));
         if(supported&&(g.ray_quality>=3||rt_shadows>0||rt_ao||rt_reflections||s.ray_tracing.contact_shadows)){
@@ -4479,8 +4483,9 @@ private:
         auto anisotropy=Row(kAnisotropy,"pc_anisotropy",{"pc_off","2x","4x","8x","16x"},g.anisotropy>=16?4:g.anisotropy>=8?3:g.anisotropy>=4?2:g.anisotropy>=2?1:0,"pc_note_anisotropy");
         anisotropy.wrap=false;
 #ifdef PT_IOS
-        anisotropy.values.resize(4);
-        anisotropy.value=std::min(anisotropy.value,3);
+        const float sampler_limit=app_.renderer.Gpu().Info().max_sampler_anisotropy;
+        if (sampler_limit<16.0f) anisotropy.values.resize(sampler_limit>=8.0f?4:sampler_limit>=4.0f?3:sampler_limit>=2.0f?2:1);
+        anisotropy.value=std::min(anisotropy.value,static_cast<int>(anisotropy.values.size())-1);
         if (app_.ios_sampler_change.pending) anisotropy.note="Applying texture filtering...";
 #endif
         textures.rows.push_back(std::move(anisotropy));
@@ -4521,21 +4526,15 @@ private:
         effects.rows.push_back(Row(kBloom,"pc_bloom",OffOn(),g.bloom?1:0,"pc_note_bloom"));
         effects.rows.push_back(Row(kLensGhosts,"pc_lens_ghosts",OffOn(),g.lens_ghosts?1:0,"pc_note_lens_ghosts"));
 #ifdef PT_IOS
-        for (size_t i=0;i<effects.rows.size();++i) {
-            if (i==1 || i==3 || !IOSHigherQualityDevice()) {
-                effects.rows[i].enabled=false;
-                effects.rows[i].note=(i==1 || i==3) ? "Disabled in the iOS renderer for stability." : "Available on the higher-quality memory tier only.";
-            }
+        if (app_.ios_effects_pressure.reduced) {
+            for(auto& row:effects.rows) row.note="Temporarily reduced by memory/thermal protection; preference retained.";
         }
 #endif
         pt::game::PcSettingSection clarity{"pc_graphics_image",1,{}};
         clarity.rows.push_back(Row(kFilmGrain,"pc_film_grain",{"pc_off","25%","50%","75%","100%"},static_cast<int>(g.film_grain*4+.5f),"pc_note_film_grain"));
         clarity.rows.push_back(Row(kLensDistortion,"pc_lens_distortion",OffOn(),g.lens_distortion?1:0,"pc_note_lens_distortion"));
 #ifdef PT_IOS
-        clarity.rows[0].values.resize(IOSHigherQualityDevice()?4:2);
-        clarity.rows[0].value=std::min(clarity.rows[0].value,static_cast<int>(clarity.rows[0].values.size())-1);
-        clarity.rows[1].enabled=false;
-        clarity.rows[1].note="Disabled in the iOS renderer for stability.";
+        if (app_.ios_effects_pressure.reduced) clarity.rows[1].note="Temporarily reduced by memory/thermal protection; preference retained.";
 #endif
         clarity.rows.push_back(Row(kClarity,"pc_clarity",Numbers(0,10),static_cast<int>(g.clarity*10+.5f),"pc_note_clarity"));
         clarity.rows.push_back(Row(kLetterbox,"pc_photo_letterbox",{"pc_off","2.39:1","1.85:1"},std::clamp(app_.settings.display.letterbox,0,2),"pc_note_letterbox"));
@@ -7095,6 +7094,13 @@ int RunGame(App& app, pt::Vfs& vfs) {
 #ifdef PT_IOS
                 const bool memory_warning = PTIOSConsumeMemoryWarning();
                 const double sampled_headroom = pt::QuerySystemMemory().free_physical_mb;
+                const bool effects_were_reduced=app.ios_effects_pressure.reduced;
+                const bool effects_reduced=app.ios_effects_pressure.Sample(SDL_GetTicksNS()*1e-9,sampled_headroom,
+                    guard_vram_used,guard_vram_budget,memory_warning,PTIOSThermalEffectsLimited());
+                if (effects_reduced!=effects_were_reduced) {
+                    ApplyGraphicsSettings(app);
+                    pt::LogInfo("ios: optional effects {} (saved preferences unchanged)",effects_reduced?"temporarily reduced":"restored");
+                }
                 app.ios_width_limit=pt::ios::ManualWidthLimit(sampled_headroom,guard_vram_used,guard_vram_budget,IOSHigherQualityDevice(),
                     app.renderer.TargetAllocationPending(),static_cast<int>(app.options.width));
                 const auto render_width_cap = [](double headroom_mb,double gpu_used_mb,double gpu_budget_mb) -> uint32_t {
@@ -7968,13 +7974,9 @@ int main(int argc, char** argv) {
     }
     ApplyGraphicsSettings(app);
     const pt::RayTracingSettings& rt = app.scene.raytracing;
-#ifdef PT_IOS
-    // The mobile graphics profile disables ray tracing; do not request its
-    // Vulkan feature/extension path on MoltenVK during device creation.
-    app.renderer.Context().want_ray_query = false;
-#else
+    // Match upstream: request optional ray queries only when the Vulkan driver
+    // actually advertises the complete required feature set.
     app.renderer.Context().want_ray_query = true;
-#endif
     pt::UpscaleHost::Get().SetStartupUpscaler(app.scene.upscale.kind);
     app.streamline_marker = StartStreamline(app, d3d12);
     int result = 1;
@@ -8175,6 +8177,10 @@ int main(int argc, char** argv) {
     if (renderer_ready) pt::LogInfo("startup: texture manager and scene renderer");
     if (renderer_ready && app.textures.Init(app.renderer.Gpu()) && app.scene.Init(app.renderer, app.textures)) {
         pt::LogInfo("startup: scene renderer ready");
+#ifdef PT_IOS
+        // RT readiness is only known after the optional pipelines initialize.
+        ApplyGraphicsSettings(app);
+#endif
         app.textures.SetAnisotropy(AnisotropyFromApp(app.settings));
         app.vfs = &vfs;
         app.texture_runtime = pt::ExecutableDir() / "texture-tools";
