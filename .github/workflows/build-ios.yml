@@ -55,8 +55,6 @@ jobs:
             build/ios-device/_deps
             build/vendor/MoltenVK-ios.tar
           key: ios-deps-${{ inputs.runner || 'macos-15-intel' }}-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/IOS.cmake', 'script/build_ios.sh') }}
-          restore-keys: |
-            ios-deps-${{ inputs.runner || 'macos-15-intel' }}-
 
       - name: Install dependencies
         run: |
@@ -71,6 +69,9 @@ jobs:
           test -f "$BREW_PREFIX/lib/libvulkan.dylib"
           test -x "$BREW_PREFIX/bin/glslc"
           echo "Using Homebrew at $BREW_PREFIX"
+
+      - name: Check shell build syntax
+        run: bash -n script/build_ios.sh
 
       - name: Compile PT-iOS
         id: compile
