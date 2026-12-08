@@ -6,7 +6,7 @@
 <p align="center"><strong>Native iOS compatibility and performance fork of P.T.</strong><br>Maintained by <a href="https://github.com/mftfm">MftFM</a></p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.1.11-777566?style=flat-square" alt="Version 0.1.11">
+  <img src="https://img.shields.io/badge/version-0.1.11.1-777566?style=flat-square" alt="Version 0.1.11.1">
   <img src="https://img.shields.io/badge/iOS-18%2B-555555?style=flat-square" alt="iOS 18 or newer">
   <img src="https://img.shields.io/badge/architecture-ARM64-555555?style=flat-square" alt="Native ARM64">
   <img src="https://img.shields.io/badge/CPU%20JIT-not%20required-60826c?style=flat-square" alt="No CPU JIT required">
@@ -20,7 +20,7 @@
   <a href="CHANGELOG.md">Changelog</a> · <a href="#build-from-source">Build</a> · <a href="#credits-and-license">Credits</a>
 </p>
 
-> **Release status:** 0.1.11 is the current source release candidate. Earlier builds were successfully tested by MftFM on an iPhone 13 mini (A15). Build #95 (0.1.10) passed CI. Latest device feedback reported hallway FPS near 30, blurry textures and duplicated Sound/Controls menus. The 0.1.11 candidate corrects menu routing, texture mip selection, manual resolution limits and redundant 60 Hz frame pacing; it still needs its own build and device validation. The releases page is the place for maintainer-published IPAs; CI artifacts are temporary unsigned builds.
+> **Release status:** 0.1.11.1 is the current source release candidate. Earlier builds were successfully tested by MftFM on an iPhone 13 mini (A15). Build #95 (0.1.10) passed CI. Build #96 (0.1.11) passed portable tests but failed to compile because of a duplicate local variable in FPS diagnostics. The hotfix corrects that error, retains the texture/menu improvements, restores selectable high-refresh targets and corrects saved FPS/VSync preferences. Full hotfix CI and device validation are pending. The releases page is the place for maintainer-published IPAs; CI artifacts are temporary unsigned builds.
 
 ## Why this fork
 
@@ -81,11 +81,11 @@ Game archives, keys, saves, the original executable and resource-bearing IPAs ar
 | Balanced | 1280 px | 60 |
 | Quality | 1600 px / 1920 px on eligible hardware | 60 |
 
-The values are targets, not performance benchmarks. The engine considers reported installed RAM, actual process allocation headroom, GPU budget, display size and thermal state. Optional 2304/2560 px widths require high memory/GPU headroom. The native output remains fullscreen even if the internal resolution is reduced. Thermal protection lowers the cap to 30 FPS under serious heat or Low Power Mode and to 20 FPS at critical heat. Recovery requires continuous nominal cooling.
+The values are targets, not performance benchmarks. The engine considers reported installed RAM, actual process allocation headroom, GPU budget, display size and thermal state. Optional 2304/2560 px widths require high memory/GPU headroom. The native output remains fullscreen even if the internal resolution is reduced. Manual FPS targets are 20/30/60/90/120. The actual ceiling depends on the native display capability (unknown display falls back to 60), thermal state and power mode. Fair thermals cap high-refresh requests at 60, serious heat or Low Power Mode at 30, critical heat at 20. Menus are capped at 60; recovery from serious heat requires continuous nominal cooling. Higher rates are opt-in targets, not verified performance or display-refresh guarantees.
 
 - Left stick: movement. Right stick: camera.
 - A: confirm/interact. B: back. ZOOM: hold R3. Pause: menu.
-- Settings: in-game graphics settings, separate Sound and Controls tabs, touch/gamepad look sensitivity and dead zone. FPS: persistent toggle showing measured/allowed FPS and internal resolution. Display settings report the active cap reason, GPU frame time and actual presentation mode.
+- Settings: in-game graphics settings, separate Sound and Controls tabs, touch/gamepad look sensitivity and dead zone. FPS: persistent toggle showing measured/allowed FPS and internal resolution. Display settings report the active cap reason, maximum display refresh, GPU frame time and actual presentation mode. VSync and high-FPS requests persist after restart.
 - Texture quality: Reduced, Standard and Fine alter the maximum source mip allowed on new texture loads. Restart after changing texture detail to reload cached textures. Available memory and allocation failures still limit quality. VSync defaults to on; turning it off requests a supported non-FIFO mode and may fall back to FIFO.
 - Optional MetalFX can improve or reduce performance depending on device and scene. Start with it off and compare in the same scene.
 - See [diagnostics and troubleshooting](docs/ios.md). For full GPU render-health dumps, create `render-diagnostics.txt` under the internal `Documents/P.T.` directory and relaunch. Remove it for normal gameplay.
