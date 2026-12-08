@@ -683,6 +683,7 @@ struct App {
     pt::ios::RenderChange ios_render_change;
     pt::ios::RenderChange ios_sampler_change;
     pt::ios::TexturePressureRecovery ios_texture_recovery;
+    pt::ios::WidthLimit ios_width_limit{0,pt::ios::WidthLimitReason::Memory};
 #endif
     pt::update::Checker updates;
     bool update_polled = false;
@@ -1706,18 +1707,23 @@ static void IOSApplyRequestedResolution(App& app) {
     const double headroom=pt::QuerySystemMemory().free_physical_mb;
     double used=0.0,budget=0.0;
     app.renderer.Gpu().DeviceLocalUsage(used,budget);
-    const int limit=pt::ios::ManualWidthCap(headroom,used,budget,IOSHigherQualityDevice(),
+    app.ios_width_limit=pt::ios::ManualWidthLimit(headroom,used,budget,IOSHigherQualityDevice(),
         app.renderer.TargetAllocationPending(),static_cast<int>(app.options.width));
     app.ios_render_recovery.Reset();
-    IOSSetEffectiveRenderWidth(app,std::min(app.settings.display.width,limit));
-    pt::LogInfo("ios: requested render width {}, effective {}x{}",app.settings.display.width,app.options.width,app.options.height);
+    IOSSetEffectiveRenderWidth(app,std::min(app.settings.display.width,app.ios_width_limit.width));
+    pt::LogInfo("ios: requested render width {}, effective {}x{}, ceiling {} ({})",app.settings.display.width,app.options.width,app.options.height,
+        app.ios_width_limit.width,pt::ios::WidthLimitText(app.ios_width_limit.reason));
 }
 
-static int IOSPresetIndex(const pt::AppSettings& s) {
+static int IOSPresetIndex(const App& app) {
+    const auto& s=app.settings;
+    int w=0,h=0;
+    if (app.window) SDL_GetWindowSizeInPixels(app.window,&w,&h);
     for (int i=0;i<3;++i) {
         const auto p=pt::ios::Preset(i,IOSHigherQualityDevice());
         const auto& g=s.graphics;
-        if (s.display.width==p.width && s.display.fps_limit==p.fps && g.shadow_quality==p.shadows &&
+        const int expected_width=w>0 && h>0 ? pt::ios::FitRenderWidth(w,h,p.width).width : p.width;
+        if (s.display.width==expected_width && s.display.fps_limit==p.fps && g.shadow_quality==p.shadows &&
             g.anisotropy==p.anisotropy && g.texture_detail==p.texture_detail &&
             std::abs(g.film_grain-p.grain)<0.001f && g.bloom==p.bloom && !g.depth_of_field &&
             !g.ambient_occlusion && !g.reflections && !g.motion_blur && !g.lens_distortion && !g.lens_ghosts &&
@@ -2648,6 +2654,7 @@ public:
         for (size_t i = 0; i < sizes.size(); ++i) {
             resolution.values.push_back(std::format("{} x {}", sizes[i].x, sizes[i].y));
 #ifdef PT_IOS
+            if (app_.ios_width_limit.width>0 && sizes[i].x>app_.ios_width_limit.width) resolution.values.back()+=" (limited)";
             if (sizes[i].x == s.display.width) resolution.value = static_cast<int>(i);
 #else
             if (sizes[i] == glm::ivec2(s.display.width, s.display.height)) resolution.value = static_cast<int>(i);
@@ -2659,9 +2666,12 @@ public:
         const auto actual=app_.renderer.RenderExtent();
         const auto& upscale=app_.scene.UpscaleStatistics();
         const bool different=static_cast<int>(actual.width)!=s.display.width || static_cast<int>(actual.height)!=s.display.height;
-        resolution.note = std::format("Requested {} x {} | scene {} x {}{}",s.display.width,s.display.height,actual.width,actual.height,
-            app_.ios_render_change.pending ? " (applying...)" : different ? " (limited)" : "");
-        if (upscale.active) resolution.note += std::format(" | MetalFX input {} x {}",upscale.render.width,upscale.render.height);
+        resolution.note = std::format("3D scene: {} x {}. Native UI stays sharp.{}",actual.width,actual.height,
+            app_.ios_render_change.pending ? " Applying..." : "");
+        if (different && !app_.ios_render_change.pending && app_.ios_width_limit.width>0)
+            resolution.note += std::format(" Requested {} x {}. Safe ceiling {} px ({}).",s.display.width,s.display.height,
+                app_.ios_width_limit.width,pt::ios::WidthLimitText(app_.ios_width_limit.reason));
+        if (upscale.active) resolution.note += std::format(" MetalFX input: {} x {}.",upscale.render.width,upscale.render.height);
 #else
         resolution.enabled = mode != 1;
 #endif
@@ -3412,6 +3422,12 @@ public:
             s.graphics.film_grain=p.grain;
             s.graphics.bloom=p.bloom;
             s.graphics.depth_of_field=false;
+            s.graphics.ambient_occlusion=false;
+            s.graphics.reflections=false;
+            s.graphics.motion_blur=false;
+            s.graphics.lens_distortion=false;
+            s.graphics.lens_ghosts=false;
+            s.graphics.enhanced_textures=false;
             ApplyGraphicsSettings(app_);
             app_.ios_sampler_change.Queue(SDL_GetTicksNS()*1e-9);
             IOSQueueRequestedResolution(app_);
@@ -4378,7 +4394,7 @@ private:
         pt::game::PcSettingSection quality{"pc_graphics_quality",0,{}};
 #ifdef PT_IOS
         auto preset=Row(kGraphicsPreset,"pc_graphics_preset",{"Performance","Balanced","Quality","pc_preset_custom"},
-                        IOSPresetIndex(s),"Mobile presets: 30 FPS performance, 60 FPS balanced or higher visual quality. Memory and thermal limits still apply.");
+                        IOSPresetIndex(app_),"Performance: 30 FPS. Balanced / Quality: 60 FPS. Custom settings and safety limits apply.");
 #else
         auto preset=Row(kGraphicsPreset,"pc_graphics_preset",{"pc_preset_low","pc_preset_original","pc_preset_high","pc_preset_ultra","pc_preset_custom"},
                         static_cast<int>(pt::DetectGraphicsPreset(s,supported)),"pc_note_preset");
@@ -4415,7 +4431,7 @@ private:
         auto contact=RtSwitchRow(kRtContact,"pc_rt_contact",s.ray_tracing.contact_shadows,"pc_note_rt_contact");
         if(path){contact.note="pc_note_in_path_tracing";contact.enabled=false;}
 #ifdef PT_IOS
-        contact.enabled=false; contact.note="Ray tracing is disabled on iOS.";
+        contact.enabled=false; contact.note="Unavailable: the mobile Vulkan renderer does not enable ray tracing.";
 #endif
         lighting.rows.push_back(std::move(contact));
         std::vector<std::string> traced{"pc_off","pc_standard"};
@@ -4423,13 +4439,13 @@ private:
         auto ao=Row(kRasterAo,"pc_rt_ao",traced,rt_ao?2:g.ambient_occlusion?1:0,note(rt_ao,"pc_note_ao"));
         ao.wrap=false;ao.enabled=!path;
 #ifdef PT_IOS
-        ao.enabled=false; ao.note="Not available in the mobile renderer profile.";
+        ao.enabled=false; ao.note="Disabled in this iOS renderer for memory and performance stability.";
 #endif
         lighting.rows.push_back(std::move(ao));
         auto reflections=Row(kRasterReflections,"pc_reflections",std::move(traced),rt_reflections?2:g.reflections?1:0,note(rt_reflections,"pc_note_reflections"));
         reflections.wrap=false;reflections.enabled=!path;
 #ifdef PT_IOS
-        reflections.enabled=false; reflections.note="Not available in the mobile renderer profile.";
+        reflections.enabled=false; reflections.note="Disabled in this iOS renderer for memory and performance stability.";
 #endif
         lighting.rows.push_back(std::move(reflections));
         std::vector<std::string> ray_values{"pc_ray_balanced","pc_preset_high","pc_preset_ultra"};
@@ -4438,7 +4454,7 @@ private:
         auto quality=Row(kRayQuality,"pc_ray_quality",std::move(ray_values),supported?ray_index:std::min(ray_index,2),"pc_note_ray_quality");
         quality.enabled=supported&&(rt_shadows>0||rt_ao||rt_reflections||path);
 #ifdef PT_IOS
-        quality.enabled=false;
+        quality.enabled=false; quality.note="Ray tracing is not enabled in this mobile build.";
 #endif
         lighting.rows.push_back(std::move(quality));
         if(supported&&(g.ray_quality>=3||rt_shadows>0||rt_ao||rt_reflections||s.ray_tracing.contact_shadows)){
@@ -4508,7 +4524,7 @@ private:
         for (size_t i=0;i<effects.rows.size();++i) {
             if (i==1 || i==3 || !IOSHigherQualityDevice()) {
                 effects.rows[i].enabled=false;
-                effects.rows[i].note="Limited by the mobile graphics profile.";
+                effects.rows[i].note=(i==1 || i==3) ? "Disabled in the iOS renderer for stability." : "Available on the higher-quality memory tier only.";
             }
         }
 #endif
@@ -4519,6 +4535,7 @@ private:
         clarity.rows[0].values.resize(IOSHigherQualityDevice()?4:2);
         clarity.rows[0].value=std::min(clarity.rows[0].value,static_cast<int>(clarity.rows[0].values.size())-1);
         clarity.rows[1].enabled=false;
+        clarity.rows[1].note="Disabled in the iOS renderer for stability.";
 #endif
         clarity.rows.push_back(Row(kClarity,"pc_clarity",Numbers(0,10),static_cast<int>(g.clarity*10+.5f),"pc_note_clarity"));
         clarity.rows.push_back(Row(kLetterbox,"pc_photo_letterbox",{"pc_off","2.39:1","1.85:1"},std::clamp(app_.settings.display.letterbox,0,2),"pc_note_letterbox"));
@@ -4627,7 +4644,7 @@ private:
         int w=0,h=0;
         if (!app_.window || !SDL_GetWindowSizeInPixels(app_.window,&w,&h) || w<=0 || h<=0) { w=app_.settings.display.width; h=app_.settings.display.height; }
         // Keep the list stable while an automatic recovery or a queued edit is pending.
-        for (int width : {640,768,854,960,1024,1280,1600,1920,w,app_.settings.display.width}) {
+        for (int width : {640,768,854,896,960,1024,1088,1216,1280,1344,1472,1600,1920,w,app_.settings.display.width}) {
             const auto size=pt::ios::FitRenderWidth(w,h,width);
             choices.emplace_back(size.width,size.height);
         }
@@ -7078,6 +7095,8 @@ int RunGame(App& app, pt::Vfs& vfs) {
 #ifdef PT_IOS
                 const bool memory_warning = PTIOSConsumeMemoryWarning();
                 const double sampled_headroom = pt::QuerySystemMemory().free_physical_mb;
+                app.ios_width_limit=pt::ios::ManualWidthLimit(sampled_headroom,guard_vram_used,guard_vram_budget,IOSHigherQualityDevice(),
+                    app.renderer.TargetAllocationPending(),static_cast<int>(app.options.width));
                 const auto render_width_cap = [](double headroom_mb,double gpu_used_mb,double gpu_budget_mb) -> uint32_t {
                     return static_cast<uint32_t>(pt::ios::RuntimeWidthCap(headroom_mb,gpu_used_mb,gpu_budget_mb,IOSHigherQualityDevice()));
                 };
@@ -7865,6 +7884,7 @@ int main(int argc, char** argv) {
             // to the app's real process headroom instead of device-name heuristics.
             const bool higher_quality = IOSHigherQualityDevice();
             const int memory_width_cap = IOSStartupWidthCap(headroom_mb);
+            app.ios_width_limit={memory_width_cap,pt::ios::WidthLimitReason::Memory};
             if (!settings_loaded && higher_quality && !options.size_set) {
                 app.settings.display.width=1920;
                 app.settings.graphics.shadow_quality=2;
