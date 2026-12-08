@@ -23,20 +23,11 @@ for TOOL in "${BREW_PREFIX}/include/vulkan/vulkan.h" "${BREW_PREFIX}/lib/libvulk
   fi
 done
 
-# Reuse cached iOS FetchContent sources first, then the macOS build's source tree.
-# Keep all target objects separate from macOS.
-FETCH_ARGS=()
-for DEPENDENCY in sdl3 zlib whisper; do
-  for SOURCE in "$BUILD/_deps/${DEPENDENCY}-src" "$ROOT/build/macos/_deps/${DEPENDENCY}-src"; do
-    if [ -f "$SOURCE/CMakeLists.txt" ]; then
-      NAME="$(basename "$SOURCE" -src | tr '[:lower:]-' '[:upper:]_')"
-      FETCH_ARGS+=("-DFETCHCONTENT_SOURCE_DIR_${NAME}=$SOURCE")
-      break
-    fi
-  done
-done
+# Let CMake FetchContent validate the pinned revisions itself. A source override
+# pointing into an old cached checkout silently ignores GIT_TAG upgrades.
+# Clear previous overrides in the existing local iOS CMake cache.
 
-cmake -S "$ROOT" -B "$BUILD" -G Ninja \
+cmake -S "$ROOT" -B "$BUILD" -G Ninja -U 'FETCHCONTENT_SOURCE_DIR_*' \
   -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_SYSTEM_PROCESSOR=arm64 \
   -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_ARCHITECTURES=arm64 \
   -DCMAKE_OSX_DEPLOYMENT_TARGET=18.0 -DCMAKE_BUILD_TYPE=Release \
@@ -47,8 +38,7 @@ cmake -S "$ROOT" -B "$BUILD" -G Ninja \
   -DFETCHCONTENT_BASE_DIR="$BUILD/_deps" \
   -DPT_MOLTENVK_ROOT="$VENDOR/MoltenVK" \
   -DPT_IOS_GAME_DIR="$GAME_DIR" \
-  -DPT_UPSCALERS=OFF -DPT_OPENXR=OFF -DPT_METALFX=ON \
-  "${FETCH_ARGS[@]}"
+  -DPT_UPSCALERS=OFF -DPT_OPENXR=OFF -DPT_METALFX=ON
 cmake --build "$BUILD" --target pt -j 4
 INFO_PLIST="$BUILD/PT.app/Info.plist"
 for KEY in UIFileSharingEnabled LSSupportsOpeningDocumentsInPlace; do
