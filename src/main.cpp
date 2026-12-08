@@ -5,7 +5,7 @@
 void PTInitTouchGamepad(void);
 void PTAttachTouchControls(SDL_Window* window);
 bool PTIOSConsumeSettingsRequest();
-void PTIOSRecordFrame(int width, int height);
+void PTIOSRecordFrame(int width, int height, int cap);
 #include "../ios/input_display_policy.h"
 #include "../ios/render_policy.h"
 bool PTIOSCanRestoreQuality();
@@ -2675,7 +2675,9 @@ public:
                                    : s.display.vsync ? "pc_note_vsync" : "pc_note_vsync_off"));
 #ifdef PT_IOS
         pt::game::PcSettingRow cap = Row(kFpsLimit, "pc_fps_limit", {"20","30","60"}, 2, "pc_note_fps_limit");
-        cap.note=std::format("Active limit: {} FPS ({}) | GPU: {:.1f} ms. 60 FPS requires a frame under 16.7 ms.",PTIOSGetEffectiveFrameLimit(),PTIOSGetFrameLimitReason(),app_.scene.Stats().gpu_ms);
+        const auto mode=app_.renderer.Context().swapchain.present_mode;
+        cap.note=std::format("Active limit {} FPS ({}) | GPU {:.1f} ms | {}",PTIOSGetEffectiveFrameLimit(),PTIOSGetFrameLimitReason(),app_.scene.Stats().gpu_ms,
+            mode==VK_PRESENT_MODE_FIFO_KHR?"FIFO":mode==VK_PRESENT_MODE_MAILBOX_KHR?"Mailbox":"Immediate");
         if (s.display.fps_limit == 20) cap.value=0;
         else if (s.display.fps_limit == 30) cap.value=1;
         else if (s.display.fps_limit != 60 && s.display.fps_limit > 0) {
@@ -6946,7 +6948,7 @@ int RunGame(App& app, pt::Vfs& vfs) {
             const auto ios_extent=app.renderer.RenderExtent();
             const auto& ios_upscale=app.scene.UpscaleStatistics();
             PTIOSRecordFrame(static_cast<int>(ios_upscale.active ? ios_upscale.render.width : ios_extent.width),
-                             static_cast<int>(ios_upscale.active ? ios_upscale.render.height : ios_extent.height));
+                             static_cast<int>(ios_upscale.active ? ios_upscale.render.height : ios_extent.height),PTIOSGetEffectiveFrameLimit());
             // Full render-target readbacks block the GPU and allocate temporary
             // CPU buffers. Retain the diagnostic, but don't hitch every normal launch.
             static const bool ios_render_diagnostics = [] {
@@ -7250,6 +7252,21 @@ int RunGame(App& app, pt::Vfs& vfs) {
             if (reflex_paced) {
                 cap = 0;
             }
+#ifdef PT_IOS
+            // FIFO at 60 Hz already paces the renderer. A second 16.7 ms
+            // deadline can miss a vblank and reduce frame rate to a divisor.
+            // Never bypass the 20/30 FPS thermal/power or user-selected cap.
+            static double display_hz=0;
+            static Uint64 next_refresh_poll=0;
+            const Uint64 refresh_now=SDL_GetTicksNS();
+            if (refresh_now>=next_refresh_poll) {
+                const SDL_DisplayMode* mode=SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(app.window));
+                display_hz=mode ? mode->refresh_rate : 0.0;
+                next_refresh_poll=refresh_now+2000000000ull;
+            }
+            const bool fifo=app.renderer.Context().swapchain.present_mode==VK_PRESENT_MODE_FIFO_KHR;
+            if (!pt::ios::UseSoftwareFrameLimit(cap,fifo,display_hz)) cap=0;
+#endif
             if (cap > 0) {
                 const auto period = std::chrono::nanoseconds(1000000000LL / cap);
                 const auto now = std::chrono::steady_clock::now();
