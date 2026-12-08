@@ -679,6 +679,7 @@ struct App {
     pt::ios::RenderRecovery ios_render_recovery;
     pt::ios::RenderChange ios_render_change;
     pt::ios::RenderChange ios_sampler_change;
+    pt::ios::TexturePressureRecovery ios_texture_recovery;
 #endif
     pt::update::Checker updates;
     bool update_polled = false;
@@ -1737,7 +1738,8 @@ void ApplyGraphicsSettings(App& app) {
     const bool higher_quality = IOSHigherQualityDevice();
     cap(mobile.shadow_quality, higher_quality ? 2 : 1);
     cap(mobile.anisotropy, 8);
-    cap(mobile.texture_detail, 1);
+    mobile.texture_detail=std::clamp(mobile.texture_detail,0,2);
+    app.textures.SetTextureDetail(mobile.texture_detail);
     if (mobile.enhanced_textures || mobile.ambient_occlusion || mobile.reflections ||
         (!higher_quality && (mobile.bloom || mobile.depth_of_field)) || mobile.motion_blur || mobile.lens_distortion || mobile.lens_ghosts ||
         mobile.ray_quality > 0 || app.settings.ray_tracing.shadows > 0 ||
@@ -2761,7 +2763,7 @@ public:
         }
 #ifdef PT_IOS
         // The mobile build has no desktop frame-generation or neural-rendering helpers.
-        return {std::move(upscaling)};
+        if (page_ == kUpscalingPage) return {std::move(upscaling)};
 #endif
         pt::game::PcSettingRow frame_generation = Row(kFrameGeneration, "pc_frame_generation", {"pc_off", "FSR 3", "DLSS", "MetalFX", "XeSS"},
                                                       static_cast<int>(u.frame_generation), "pc_note_frame_generation");
@@ -2950,7 +2952,11 @@ public:
         }
 
         pt::game::PcSettingSection controls{"pc_section_controls", 0, {}};
-        if (input_.Prompts().device == pt::PromptDevice::Keyboard) {
+        if (input_.Prompts().device == pt::PromptDevice::Keyboard
+#ifdef PT_IOS
+            && false // touch is a virtual gamepad even when prompts show keyboard
+#endif
+        ) {
             pt::game::PcSettingRow mouse = Row(kMouse, "pc_mouse", {}, Nearest(kMouseSteps, s.input.mouse_sensitivity), "");
             for (const float step : kMouseSteps) {
                 mouse.values.push_back(StepText(step));
@@ -4457,7 +4463,8 @@ private:
         textures.rows.push_back(std::move(anisotropy));
         auto detail=Row(kTextureDetail,"pc_texture_detail",{"pc_detail_reduced","pc_preset_original","pc_detail_fine"},g.texture_detail,"pc_note_texture_detail");
 #ifdef PT_IOS
-        detail.values.resize(2); detail.value=std::min(detail.value,1);
+        detail.values={"Reduced","Standard","Fine"};
+        detail.note=std::format("New texture loads: last mip cap {} px. Memory limits apply; restart to reload existing textures.",app_.textures.TextureCap());
 #endif
         textures.rows.push_back(std::move(detail));
         return {std::move(textures)};
@@ -7089,13 +7096,25 @@ int RunGame(App& app, pt::Vfs& vfs) {
                 const bool memory_warning = false;
                 const bool needs_render_scale = false;
 #endif
+#ifdef PT_IOS
+                if (app.ios_texture_recovery.Sample(SDL_GetTicksNS()*1e-9,sampled_headroom,
+                    guard_vram_used,guard_vram_budget,low || memory_warning) && app.textures.MemoryPressure()) {
+                    app.textures.SetMemoryPressure(false);
+                    pt::LogInfo("ios: texture pressure recovered; higher mips allowed for new loads");
+                }
+#endif
                 if (low != guard_low || memory_warning || needs_render_scale) {
                     guard_low = low;
                     game.Stages().SetPrefetchAllowed(!low);
                     if (!low && !memory_warning) {
                         pt::LogInfo("memory: room again; predictive stage prefetch remains disabled on iOS");
                     } else {
+#ifdef PT_IOS
+                        if (memory_warning || sampled_headroom<768.0 || (guard_vram_budget>0 && guard_vram_used/guard_vram_budget>=0.95))
+                            app.textures.SetMemoryPressure(true);
+#else
                         app.textures.SetMemoryPressure(true);
+#endif
 #ifdef PT_IOS
                         // Stage changes intentionally retain old, unreferenced
                         // models for reuse. An OS memory warning is also a cleanup
@@ -7711,7 +7730,7 @@ int main(int argc, char** argv) {
     app.settings.display.rendering_api = "vulkan";
     app.settings.display.rendering_api_asked = true;
     app.settings.display.hdr = false;
-    app.settings.display.vsync = true;
+    // Preserve the user's presentation preference; FIFO remains the default.
     app.settings.display.fps_limit = pt::ios::NormalizeFrameLimit(app.settings.display.fps_limit);
     app.settings.vr.enabled = false;
     // MetalFX is the only supported optional upscaler on iOS. Preserve an
