@@ -137,7 +137,7 @@ static __weak PTControls* activeControls;
         self.fpsButton.accessibilityValue=value;
     }];
 }
-- (void)reset { ResetPad(); [self.left reset]; [self.right reset]; for (UIButton* b in self.buttons) { b.highlighted=NO; b.selected=NO; } }
+- (void)reset { fpsMeasurementReset=true; ResetPad(); [self.left reset]; [self.right reset]; for (UIButton* b in self.buttons) { b.highlighted=NO; b.selected=NO; } }
 - (void)didMoveToWindow { [super didMoveToWindow]; if (!self.window) [self reset]; }
 - (void)dealloc { [NSNotificationCenter.defaultCenter removeObserver:self]; ResetPad(); }
 - (void)down:(UIButton*)button { if(!touchPad)return; SDL_SetJoystickVirtualButton(touchPad,(int)button.tag,true); }
