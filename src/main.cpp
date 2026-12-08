@@ -3625,6 +3625,14 @@ public:
 
     bool CompactRows() const override { return page_ == kLoopPage || (page_ == kStreetPage && game_.SpeedrunResultsPending()); }
     std::string_view Credit() const override {
+#ifdef PT_IOS
+        if (page_ == kExtrasPage) return "Built on Hallway Engine by LoreanXavier";
+        if (TabCount() > 0) {
+            if (version_text_.empty()) version_text_=std::format("RE:P.T. iOS {} | MftFM",pt::update::CurrentVersion());
+            return version_text_;
+        }
+        return std::string_view();
+#else
         if (page_ == kExtrasPage) return "Hallway Engine by LoreanXavier";
         if (TabCount() > 0) {
             if (const auto newer = app_.updates.Newer()) {
@@ -3635,6 +3643,7 @@ public:
             return version_text_;
         }
         return std::string_view();
+#endif
     }
     mutable std::string update_notice_;
     mutable std::string version_text_;
@@ -7195,7 +7204,7 @@ int RunGame(App& app, pt::Vfs& vfs) {
             cap = PTIOSFrameLimit(cap);
             static int ios_logged_cap = -1;
             if (cap != ios_logged_cap) {
-                pt::LogInfo("ios: effective frame limit {} (60 Hz mobile target; thermal/power protection may lower it to 30 Hz)", cap);
+                pt::LogInfo("ios: effective frame limit {} (60 Hz mobile target; thermal/power protection may lower it to 30 or 20 Hz)", cap);
                 ios_logged_cap = cap;
             }
 #endif
@@ -7551,7 +7560,11 @@ int main(int argc, char** argv) {
             else pt::LogInfo("user data: error dialog (language {}):\n{}", language, text);
         }
     }
+#ifdef PT_IOS
+    pt::LogInfo("RE:P.T. iOS {} ({}), fork maintained by MftFM; built on Hallway Engine by LoreanXavier",pt::update::CurrentVersion(),pt::update::Platform());
+#else
     pt::LogInfo("pt-port version {} ({}), Hallway Engine", pt::update::CurrentVersion(), pt::update::Platform());
+#endif
     pt::boot::Phase("data folder");
     pt::InstallCrashReporting(g_output_dir, PT_BUILD_ID);
 #ifdef _WIN32
@@ -7790,7 +7803,13 @@ int main(int argc, char** argv) {
         }
         pt::boot::Phase("settings");
         const SDL_WindowFlags api_flag = app.rendering_api == pt::RenderingApi::D3D12 ? SDL_WindowFlags(0) : SDL_WINDOW_VULKAN;
-        app.window = SDL_CreateWindow("P.T.", app.settings.display.width, app.settings.display.height,
+        app.window = SDL_CreateWindow(
+#ifdef PT_IOS
+                                      "RE:P.T.",
+#else
+                                      "P.T.",
+#endif
+                                      app.settings.display.width, app.settings.display.height,
                                       api_flag | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY
 #ifdef PT_IOS
                                       | SDL_WINDOW_FULLSCREEN
