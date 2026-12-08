@@ -695,11 +695,20 @@ bool Context::CreateSwapchain(uint32_t width, uint32_t height, bool vsync, bool 
     if (!vsync) {
         const bool immediate = std::find(modes.begin(), modes.end(), VK_PRESENT_MODE_IMMEDIATE_KHR) != modes.end();
         const bool mailbox = std::find(modes.begin(), modes.end(), VK_PRESENT_MODE_MAILBOX_KHR) != modes.end();
+#ifdef PT_IOS
+        // Prefer tear-free nonblocking mailbox when exposed by MoltenVK.
+        present_mode = mailbox ? VK_PRESENT_MODE_MAILBOX_KHR : immediate ? VK_PRESENT_MODE_IMMEDIATE_KHR : VK_PRESENT_MODE_FIFO_KHR;
+#else
         present_mode = immediate ? VK_PRESENT_MODE_IMMEDIATE_KHR : mailbox ? VK_PRESENT_MODE_MAILBOX_KHR : VK_PRESENT_MODE_FIFO_KHR;
+#endif
     }
     LogInfo("vulkan: swapchain present mode {} (v-sync {})",
             present_mode == VK_PRESENT_MODE_IMMEDIATE_KHR ? "immediate" : present_mode == VK_PRESENT_MODE_MAILBOX_KHR ? "mailbox" : "fifo",
             vsync ? "on" : "off");
+#ifdef PT_IOS
+    if (!vsync && present_mode==VK_PRESENT_MODE_FIFO_KHR)
+        LogInfo("ios: non-FIFO presentation unsupported; VSync off request falls back to FIFO");
+#endif
     VkExtent2D extent = caps.currentExtent;
     if (extent.width == 0xFFFFFFFFu) {
         extent.width = std::clamp(width, caps.minImageExtent.width, caps.maxImageExtent.width);
