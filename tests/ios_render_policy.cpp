@@ -21,6 +21,42 @@ int main() {
     assert(Preset(2,false).width==1600 && !Preset(2,false).bloom);
     assert(Preset(2,true).width==1920 && Preset(2,true).bloom);
 
+    // Generic capabilities, not a chipset or model-name whitelist.
+    assert(!HigherQualityEligible(4096,4096));
+    assert(!HigherQualityEligible(8192,2048));
+    assert(HigherQualityEligible(8192,3072));
+    assert(HigherQualityEligible(16384,8192));
+    assert(!HigherQualityEligible(0,3072));
+    assert(HigherQualityEligible(0,4096));
+    assert(!HigherQualityEligible(16384,std::numeric_limits<double>::quiet_NaN()));
+    assert(StartupWidthCap(1024,false)==1344);
+    assert(StartupWidthCap(4096,false)==1600);
+    assert(StartupWidthCap(3072,true)==1920);
+    assert(StartupWidthCap(std::numeric_limits<double>::quiet_NaN(),true)==960);
+    assert(SelectableWidthCap(8192,100,1000,false)==1600);
+    assert(SelectableWidthCap(6144,650,1000,true)==2560);
+    assert(SelectableWidthCap(6144,680,1000,true)==2304);
+    assert(SelectableWidthCap(4608,700,1000,true)==2304);
+    assert(SelectableWidthCap(4608,701,1000,true)==1920);
+    assert(SelectableWidthCap(8192,100,0,true)==1920);
+    assert(SelectableWidthCap(8192,-1,1000,true)==1920);
+    assert(SelectableWidthCap(8192,std::numeric_limits<double>::quiet_NaN(),1000,true)==1920);
+    assert(LowerRenderWidth(2560)==2304);
+    assert(LowerRenderWidth(2304)==1920);
+
+    // Every intermediate edit moves the deadline; only the last edit applies.
+    RenderChange edit;
+    assert(!edit.Consume(0));
+    edit.Queue(10.0);
+    assert(edit.pending && !edit.Consume(10.1));
+    edit.Queue(10.15);
+    assert(!edit.Consume(10.25));
+    assert(edit.Consume(10.34));
+    assert(!edit.pending && !edit.Consume(10.5));
+    edit.Queue(11);
+    edit.Cancel();
+    assert(!edit.Consume(12));
+
     RenderRecovery r;
     auto sample=[&](double t,bool menu=true,double headroom=3000.0,double used=700.0,double budget=1000.0,bool pressure=false,bool cool=true,int current=960,int desired=1600) {
         return r.Sample(t,headroom,used,budget,pressure,cool,menu,current,desired);
