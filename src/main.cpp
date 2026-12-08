@@ -677,6 +677,7 @@ struct App {
     pt::AppSettings settings;
 #ifdef PT_IOS
     pt::ios::RenderRecovery ios_render_recovery;
+    pt::ios::RenderChange ios_render_change;
 #endif
     pt::update::Checker updates;
     bool update_polled = false;
@@ -1667,16 +1668,11 @@ void SyncNeuralToggle(App& app) {
 // choosing resolution and by the existing runtime memory guard. Do not select
 // a profile from the phone's name or assume all installed RAM is available.
 static bool IOSHigherQualityDevice() {
-    static const bool eligible = SDL_GetSystemRAM() >= 7500 && pt::QuerySystemMemory().free_physical_mb >= 3072.0;
+    static const bool eligible = pt::ios::HigherQualityEligible(SDL_GetSystemRAM(),pt::QuerySystemMemory().free_physical_mb);
     return eligible;
 }
 static int IOSStartupWidthCap(double headroom_mb) {
-    if (headroom_mb < 512.0) return 960;
-    if (headroom_mb < 768.0) return 1088;
-    if (headroom_mb < 1024.0) return 1216;
-    if (headroom_mb < 1536.0) return 1344;
-    if (headroom_mb < 2048.0) return 1472;
-    return IOSHigherQualityDevice() && headroom_mb >= 3072.0 ? 1920 : 1600;
+    return pt::ios::StartupWidthCap(headroom_mb,IOSHigherQualityDevice());
 }
 
 static bool IOSSetEffectiveRenderWidth(App& app, int requested) {
@@ -1689,12 +1685,24 @@ static bool IOSSetEffectiveRenderWidth(App& app, int requested) {
     return true;
 }
 
+static void IOSQueueRequestedResolution(App& app) {
+    // Do not resize the native UIKit window for an internal scene-size change.
+    int w=0,h=0;
+    if (app.window && SDL_GetWindowSizeInPixels(app.window,&w,&h) && w>0 && h>0) {
+        const auto requested=pt::ios::FitRenderWidth(w,h,app.settings.display.width);
+        app.settings.display.width=requested.width;
+        app.settings.display.height=requested.height;
+    }
+    app.ios_render_recovery.Reset();
+    app.ios_render_change.Queue(SDL_GetTicksNS()*1e-9);
+}
+
 static void IOSApplyRequestedResolution(App& app) {
     const double headroom=pt::QuerySystemMemory().free_physical_mb;
     double used=0.0,budget=0.0;
     app.renderer.Gpu().DeviceLocalUsage(used,budget);
-    int limit=IOSStartupWidthCap(headroom);
-    if (headroom<1536.0 || (budget>0.0 && used/budget>=0.88))
+    int limit=pt::ios::SelectableWidthCap(headroom,used,budget,IOSHigherQualityDevice());
+    if (app.renderer.TargetAllocationPending() || headroom<1536.0 || (budget>0.0 && used/budget>=0.88))
         limit=std::min(limit,static_cast<int>(app.options.width));
     app.ios_render_recovery.Reset();
     IOSSetEffectiveRenderWidth(app,std::min(app.settings.display.width,limit));
@@ -2643,7 +2651,11 @@ public:
         resolution.wrap = false;
 #ifdef PT_IOS
         resolution.enabled = true;
-        resolution.note = std::format("Scene: {} x {}. Larger sizes are limited by memory; output stays fullscreen.", app_.options.width, app_.options.height);
+        const auto actual=app_.renderer.RenderExtent();
+        const auto& upscale=app_.scene.UpscaleStatistics();
+        resolution.note = std::format("Requested {} x {} | scene {} x {}{}",s.display.width,s.display.height,actual.width,actual.height,
+            app_.ios_render_change.pending ? " (applying...)" : " (memory limited if different)");
+        if (upscale.active) resolution.note += std::format(" | MetalFX input {} x {}",upscale.render.width,upscale.render.height);
 #else
         resolution.enabled = mode != 1;
 #endif
@@ -3185,8 +3197,7 @@ public:
             s.display.height = sizes[value].y;
 #ifdef PT_IOS
             s.display.fullscreen=1;
-            PTIOSUseFullscreen(app_.window);
-            IOSApplyRequestedResolution(app_);
+            IOSQueueRequestedResolution(app_);
 #else
             if (app_.window && s.display.fullscreen == 0) {
                 SDL_SetWindowSize(app_.window, s.display.width, s.display.height);
@@ -3383,8 +3394,7 @@ public:
             s.graphics.depth_of_field=false;
             ApplyGraphicsSettings(app_);
             s.graphics.anisotropy=app_.textures.SetAnisotropy(s.graphics.anisotropy);
-            IOSApplyRequestedResolution(app_);
-            s.display.height=app_.options.width ? std::max(2,static_cast<int>(std::lround(double(s.display.width)*app_.options.height/app_.options.width))) : s.display.height;
+            IOSQueueRequestedResolution(app_);
 #else
             std::string reason;
             pt::ApplyGraphicsPreset(s,static_cast<pt::GraphicsPreset>(std::clamp(value,0,4)),app_.scene.RayTracingSupported(reason));
@@ -4583,9 +4593,16 @@ private:
         std::vector<glm::ivec2> choices;
         int w=0,h=0;
         if (!app_.window || !SDL_GetWindowSizeInPixels(app_.window,&w,&h) || w<=0 || h<=0) { w=app_.settings.display.width; h=app_.settings.display.height; }
-        for (int width : {640,768,854,960,1280,1600,1920,w,app_.settings.display.width,static_cast<int>(app_.options.width)}) {
+        // Keep the list stable while an automatic recovery or a queued edit is pending.
+        for (int width : {640,768,854,960,1024,1280,1600,1920,w,app_.settings.display.width}) {
             const auto size=pt::ios::FitRenderWidth(w,h,width);
             choices.emplace_back(size.width,size.height);
+        }
+        if (IOSHigherQualityDevice()) {
+            for (int width : {2304,2560}) {
+                const auto size=pt::ios::FitRenderWidth(w,h,width);
+                choices.emplace_back(size.width,size.height);
+            }
         }
         return pt::UniqueDisplaySizes(choices);
 #endif
@@ -6593,6 +6610,14 @@ int RunGame(App& app, pt::Vfs& vfs) {
         } else if (!vr && options.headless) {
             base_render_extent = {options.width, options.height};
         }
+#ifdef PT_IOS
+        // Only apply the final requested size after the user stops stepping through
+        // the menu. The next BeginFrame rebuilds targets at most once per burst.
+        if (app.window && !photo_mode && app.ios_render_change.Consume(SDL_GetTicksNS()*1e-9)) {
+            IOSApplyRequestedResolution(app);
+            base_render_extent={app.options.width,app.options.height};
+        }
+#endif
         app.renderer.SetRenderExtent(base_render_extent);
         if (photo_mode) {
             const int language = std::clamp(game.Options().subtitle_language, 0, pt::game::UiAssets::kLanguageCount - 1);
@@ -7079,10 +7104,11 @@ int RunGame(App& app, pt::Vfs& vfs) {
                     int native_w=0,native_h=0;
                     if (SDL_GetWindowSizeInPixels(app.window,&native_w,&native_h) && native_w>0 && native_h>0) {
                         const int current=static_cast<int>(app.options.width);
-                        const int desired=std::min({app.settings.display.width,native_w,IOSStartupWidthCap(sampled_headroom)});
+                        const int desired=std::min({app.settings.display.width,native_w,
+                            pt::ios::SelectableWidthCap(sampled_headroom,guard_vram_used,guard_vram_budget,IOSHigherQualityDevice())});
                         const bool menu=ui_ready && ui.MenuOpen() && !ui.BootSplashShown() && !ui.ShaderScreenShown() && !ui.TexturesScreenShown();
                         const int next=app.ios_render_recovery.Sample(SDL_GetTicksNS()*1e-9,sampled_headroom,
-                            guard_vram_used,guard_vram_budget,low || memory_warning,PTIOSCanRestoreQuality(),menu,current,desired);
+                            guard_vram_used,guard_vram_budget,low || memory_warning || app.ios_render_change.pending,PTIOSCanRestoreQuality(),menu,current,desired);
                         if (next>current && IOSSetEffectiveRenderWidth(app,next))
                             pt::LogInfo("ios: recovered scene resolution to {}x{}",app.options.width,app.options.height);
                     }
