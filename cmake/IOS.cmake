@@ -20,6 +20,9 @@ add_custom_command(TARGET pt POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_directory "${PT_IOS_MVK_FRAMEWORK}" "$<TARGET_FILE_DIR:pt>/Frameworks/MoltenVK.framework"
   COMMAND ${CMAKE_COMMAND} -E copy_directory "${PT_SPIRV_DIR}" "$<TARGET_FILE_DIR:pt>/shaders"
   COMMAND ${CMAKE_COMMAND} -E copy_directory "${PT_VOICE_DIR}" "$<TARGET_FILE_DIR:pt>/voice"
+  COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:pt>/Licenses"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/LICENSE" "$<TARGET_FILE_DIR:pt>/Licenses/PORT-LICENSE.txt"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/docs/credits.txt" "$<TARGET_FILE_DIR:pt>/Licenses/CREDITS.txt"
   COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets/lisa_date" "$<TARGET_FILE_DIR:pt>/lisa_date"
   VERBATIM)
 
