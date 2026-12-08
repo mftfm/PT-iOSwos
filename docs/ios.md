@@ -301,3 +301,15 @@ The iPhone 12/A14 and iPhone 13/A15 still require a real-device build and tests 
 startup, texture correctness (especially BC5/BC7), scene transitions, memory headroom,
 thermal behavior and sustained frame rate. The current development environment
 cannot sign or run this IPA on those physical devices.
+
+
+## December 2026: A15 rendering recovery and 0.1.7 candidate
+
+- Build #88 (commit `c1425988`): CI compiled and packaged successfully; the user confirmed gameplay on an A15 iPhone after the separate sampled-image/sampler descriptor fixes. The exact individual root-cause commit is not isolated. Backup: `stable/ios-build-88-a15`.
+- Build #91 source (`b41a8377`): native Settings/FPS buttons, corrected live scene resolution and a higher-quality tier for devices with at least 7500 MiB installed RAM and 3072 MiB process headroom at initialization. The user reports the latest adaptive build works; GitHub's #91 artifact identity was not independently recovered. Backup: `stable/ios-build-91`.
+- The 0.1.7 candidate preserves the descriptor correction and conservative A14/A15 limits. It prevents a manual resolution increase under memory pressure, clamps graphics presets before GPU changes, blocks unsupported desktop texture-helper startup and preserves explicit MetalFX selection across launches. Fresh high-tier settings and aspect-correct preferences are persisted. Rendering width options include 640/768 for low-memory operation.
+- Dependencies: SDL 3.4.22 and Whisper 1.9.6, both stable releases as of December 8, 2026; MoltenVK remains 1.4.2. The build clears prior FetchContent source overrides and uses exact dependency cache keys, preventing old checkout reuse across pin changes. Whisper remains CPU-only on iOS. The new dependency revisions are **not yet device-validated**.
+- The package is versioned 0.1.7 (bundle build 8); CI checks shell syntax, archive integrity, commit identity and SHA-256. The unsigned IPA contains no game data.
+- Upstream PC 1.1.2 was reviewed; its primary changes concern desktop path tracing and extra gameplay. Do not label this iOS candidate as a complete upstream 1.1.2 port.
+
+Validation gates: new CI compile/package/NoJIT checks, clean launch and actual rendering on A15, settings/FPS and resolution changes, pause/resume, controller interaction, MetalFX off/on comparison, voice puzzle completion, memory and thermal behavior, and higher-quality profile on an eligible newer iPhone or iPad. No new benchmark or full gameplay result is claimed.
