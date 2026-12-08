@@ -79,6 +79,13 @@ struct TexturePressureRecovery {
     }
 };
 
+// FIFO already supplies pacing at the display refresh. Avoid adding a second
+// software wait at the same refresh on a verified 60 Hz display. Keep the
+// limiter for lower requests, thermal caps, variable/high refresh or unknown modes.
+inline bool UseSoftwareFrameLimit(int cap, bool fifo, double refresh_hz) {
+    return !(cap==60 && fifo && std::isfinite(refresh_hz) && refresh_hz>=59.0 && refresh_hz<=60.0);
+}
+
 inline int LowerRenderWidth(int current) {
     constexpr int tiers[] = {2560,2304,1920,1600,1472,1344,1280,1216,1088,1024,960,896,854,768,640};
     for (int tier : tiers) if (tier < current) return tier;
