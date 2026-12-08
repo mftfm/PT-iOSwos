@@ -490,6 +490,34 @@ bool SaveAppSettings(const std::filesystem::path& path, const AppSettings& s) {
     }
     std::error_code ec;
     std::filesystem::create_directories(path.parent_path(), ec);
+#ifdef PT_IOS
+    // A background suspension or failed write must not leave the previous
+    // settings file truncated. Write a sibling file, then replace atomically.
+    auto temporary=path;
+    temporary += ".tmp";
+    {
+        std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
+        if (!out) {
+            LogWarn("settings: cannot write {}",pt::os::PathToUtf8(temporary));
+            return false;
+        }
+        out << text.str();
+        out.close();
+        if (!out) {
+            std::filesystem::remove(temporary,ec);
+            LogWarn("settings: incomplete write; previous settings retained");
+            return false;
+        }
+    }
+    ec.clear();
+    std::filesystem::rename(temporary,path,ec);
+    if (ec) {
+        LogWarn("settings: cannot replace {}: {}",pt::os::PathToUtf8(path),ec.message());
+        std::filesystem::remove(temporary,ec);
+        return false;
+    }
+    return true;
+#else
     std::ofstream out(path, std::ios::binary);
     if (!out) {
         LogWarn("settings: cannot write {}", pt::os::PathToUtf8(path));
@@ -497,6 +525,7 @@ bool SaveAppSettings(const std::filesystem::path& path, const AppSettings& s) {
     }
     out << text.str();
     return true;
+#endif
 }
 
 }
