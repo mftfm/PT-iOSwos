@@ -328,3 +328,17 @@ This candidate builds on 0.1.7 and the preserved #88/#91 source baselines. It do
 - The portable C++17 regression test (`tests/ios_render_policy.cpp`) passed locally with `-Wall -Wextra -Werror -pedantic`; both tested source files matched the repository blob hashes. GitHub Actions runs the same test before starting the macOS IPA build. It checks presets, frame-limit normalization, backoff tiers, recovery timing, missing budgets, heat, pressure, sample gaps and allocation-failure lockout.
 
 Version: 0.1.8 / bundle build 9. SDL 3.4.22, Whisper 1.9.6 and MoltenVK 1.4.2 are unchanged from the 0.1.7 candidate. Full iOS compilation, touch/UI behavior, actual recovery allocations, higher-end graphics and sustained performance require CI and device validation. The ASTC cache, ProMotion above 60 FPS and a wholesale upstream PC update are not included.
+
+
+## Version 0.1.9: responsive settings and forward-compatible capability policy
+
+Build #93 (commit `94d6770b`, version 0.1.8) passed the GitHub Actions policy tests, IPA compilation and archive verification, and produced the unsigned artifact. The user reports that the latest update runs and that resolution and FPS controls work, although settings can feel slow. Preserve this source as `stable/ios-build-93`.
+
+- Coalesce resolution and anisotropy edits after 180 ms of inactivity. Only the final request in a burst reaches the renderer. The native fullscreen window is no longer reconfigured when selecting an internal scene size. Real allocation or synchronization work can still cause a short stall.
+- Display requested dimensions, actual scene-target dimensions and, where active, MetalFX input resolution. Show pending and limited states rather than implying all requests are immediately granted. The FPS overlay acknowledges a toggle immediately and samples every 0.5 seconds of rendered-frame cadence; this is not display-present timing.
+- The higher-quality session tier remains based on reported memory and initialization headroom, not on model names or SoC generations. Known 4 GB devices retain the conservative path; if installed RAM is unknown, at least 4096 MiB of actual process headroom is required to qualify. Nonfinite telemetry is conservative.
+- Automatic default ceilings remain 1600/1920 px. Optional 2304 px requests require a high-tier device, at least 4608 MiB available process headroom and known GPU usage at or below 70% of budget; 2560 px requires 6144 MiB and at most 65%. The native display bounds still apply. The existing allocation backoff and automatic recovery safeguards remain; these optional higher resolutions have not been benchmarked or validated on a physical device.
+- Full GPU render-health readbacks and screenshots are opt-in. To enable them, create `render-diagnostics.txt` under Documents/P.T. and restart, or set `PT_RENDER_DIAGNOSTICS` in a developer environment. Remove the marker and restart for normal performance. Ordinary logs remain enabled.
+- The exact portable policy header and test sources passed a local C++17 build with strict warnings; their Git blob hashes matched the repository. CI runs the same tests. This is not a full iOS compile, performance benchmark or future-device compatibility guarantee.
+
+Version 0.1.9 / bundle build 10. Dependency pins and working Vulkan texture binding/BC fallback are unchanged. Latest full IPA compilation and device validation remain necessary. FPS remains capped at 60 (thermal/power reductions preserved); ASTC caching, >60 FPS and a wholesale upstream update are not included.
