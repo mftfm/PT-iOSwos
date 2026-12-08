@@ -99,8 +99,8 @@ jobs:
         run: |
           set -euxo pipefail
           test ! -d build/ios-device/PT.app/Game
-          VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' build/ios-device/PT.app/Info.plist)
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          VERSION=$(/usr/libexec/PlistBuddy -c 'Print :REPTReleaseVersion' build/ios-device/PT.app/Info.plist)
+          [[ "$VERSION" =~ ^[0-9]+[.][0-9]+[.][0-9]+([.][0-9]+)?$ ]]
           IPA="REPT-iOS-${VERSION}-unsigned.ipa"
           mv dist/PT-iOS-unsigned.ipa "dist/$IPA"
           unzip -t "dist/$IPA"
