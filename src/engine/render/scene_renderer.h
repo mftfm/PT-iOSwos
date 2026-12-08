@@ -226,6 +226,11 @@ public:
     void LogRenderHealth(const char* reason);
     RayTracingSettings raytracing;
     bool RayTracingReady() const { return rt_ != nullptr; }
+    bool RayContactReady() const { return rt_ && light_contact_; }
+    bool RayAoReady() const { return rt_ && rt_ao_trace_ && rt_ao_filter_ && probe_ao_; }
+    bool RayReflectionsReady() const { return rt_ && reflect_make_rt_ && reflect_blend_rt_ && reflect_layer_rt_; }
+    bool RayFullReady() const { return rt_ && light_full_; }
+    bool RayPathReady() const { return rt_ && pt_direct_ && pt_resolve_ && rt_full_filter_ && pt_gbuffer_ && pt_decal_; }
     bool RayTracingSupported(std::string& reason) const;
     void SetVrEye(int eye) { vr_eye_ = eye; }
     struct SubliminalString {
