@@ -60,6 +60,12 @@ int main() {
     assert(ManualWidthCap(1400,700,1000,false,true,768)==768);
     assert(ManualWidthCap(1400,700,0,false,false,768)==768);
     assert(ManualWidthCap(400,700,1000,false,false,1024)==640);
+    assert(ManualWidthLimit(1400,700,1000,false,false,768).reason==WidthLimitReason::Memory);
+    assert(ManualWidthLimit(1400,700,0,false,false,768).reason==WidthLimitReason::UnknownBudget);
+    assert(ManualWidthLimit(1400,900,1000,false,false,768).reason==WidthLimitReason::GpuBudget);
+    assert(ManualWidthLimit(1400,700,1000,false,true,768).reason==WidthLimitReason::PendingAllocation);
+    assert(ManualWidthLimit(400,700,1000,false,false,1024).width==640);
+    assert(ManualWidthLimit(1400,700,1000,false,false,768).width==1024);
 
     // Every intermediate edit moves the deadline; only the last edit applies.
     RenderChange edit;
@@ -100,6 +106,12 @@ int main() {
     assert(TextureDimensionCap(1400,2,true)==512);
     assert(TextureDimensionCap(2500,2,false)==2048);
     assert(TextureDimensionCap(2500,0,false)==512);
+    assert(TextureDimensionCap(1536,2,false,true)==2048);
+    assert(TextureDimensionCap(1536,2,false,false)==1024);
+    assert(TextureDimensionCap(1400,2,false,true)==1024);
+    assert(TextureDimensionCap(1536,2,true,true)==512);
+    assert(TextureDimensionCap(1536,1,false,true)==1024);
+    assert(TextureDimensionCap(700,2,false,true)==256);
     assert(TextureDimensionCap(std::numeric_limits<double>::quiet_NaN(),2,false)==64);
     TexturePressureRecovery texture;
     for (int i=0;i<60;i+=2) assert(!texture.Sample(i,2000,700,1000,false));
