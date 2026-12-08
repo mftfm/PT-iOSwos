@@ -2,13 +2,22 @@
 
 Maintained by **MftFM**. This fork is based on IlieBanda's native iOS adaptation of LoreanXavier's Hallway Engine / pt-pc. Versions below identify the iOS fork, not upstream PC releases.
 
-## 0.1.11.1 — Build hotfix and high-refresh support (release candidate)
+## 0.1.12 — Stabilization candidate
+
+- Replace the animated FPS button title with a fixed, nonanimated readout updated every second; reset measurement after lifecycle changes.
+- Show real internal scene dimensions and a measured resolution ceiling with the limiting reason. Add intermediate resolution tiers; above-ceiling choices remain preferences rather than promises of immediate allocation.
+- Fix preset recognition when the requested width is clipped to the native display, and consistently reset restricted desktop graphics flags when selecting a mobile preset.
+- Permit larger native BC texture mips in Fine mode only with adequate memory and no pressure. Keep decoded BC caps and release the temporary CPU decode buffer before GPU upload submission.
+- Preserve 20/30/60/90/120 FPS selection, display capability detection, thermal protection, A15 BC fallback and Vulkan descriptor corrections. Explain unsupported graphics options rather than implying universal effect support.
+- Extend regression tests for resolution-limit reasons and compressed texture memory tiers. Public and bundle version 0.1.12, build 14. No release published; full CI and device validation required.
+
+## 0.1.11.1 — Build hotfix and high-refresh support (build #97)
 
 - Fix `src/main.cpp:2677` duplicate local variable `mode`, the compiler error that stopped build #96 after portable tests passed.
 - Restore explicit 20/30/60/90/120 FPS settings. Read the attached UIKit screen maximum refresh, clamp to physical capability and use conservative fallback when unknown. Keep 60 FPS defaults and menu cap, fair thermal cap of 60 for high-refresh requests, serious/Low Power cap of 30 and critical cap of 20.
 - Preserve requested high FPS and VSync across restarts; remove hidden settings-loader resets. Reset pacing deadlines when effective caps change; omit duplicate software pacing only for verified 60 Hz FIFO hardware, not ProMotion.
 - Public version 0.1.11.1 in engine, launcher and versioned IPA artifact; Apple three-component bundle version 0.1.11, build 13. Validate both during packaging.
-- Extend portable regression tests for display capabilities, 120 FPS, thermal limits and pacing. Retain the 0.1.11 texture, resolution and navigation fixes. Actual high-refresh presentation and A15 hallway performance remain unverified.
+- Extend portable regression tests for display capabilities, 120 FPS, thermal limits and pacing. Retain the 0.1.11 texture, resolution and navigation fixes. Build #97 passed CI. MftFM reported working gameplay and settings menus on iPhone 13 mini, with 60/60 FPS in the opening and 30/30 in the hallway as the device warmed. The precise limiting reason was not captured. ProMotion performance remains unverified.
 
 ## 0.1.11 — Hallway FPS and graphics controls (failed build #96)
 
