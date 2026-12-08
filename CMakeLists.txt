@@ -63,7 +63,7 @@ elseif(PT_UPDATE_MANIFEST_URL_OVERRIDE)
 endif()
 add_custom_target(pt_version
   COMMAND "${CMAKE_COMMAND}" "-DOUT=${CMAKE_BINARY_DIR}/generated/pt_version.h" "-DPT_VERSION=${PT_VERSION}"
-          "-DPT_UPDATE_MANIFEST_URL=${PT_UPDATE_MANIFEST_URL}" -P "${CMAKE_SOURCE_DIR}/cmake/version.cmake"
+          "-DPT_UPDATE_MANIFEST_URL=${PT_UPDATE_MANIFEST_URL}" "-DPT_IOS=${PT_IOS}" -P "${CMAKE_SOURCE_DIR}/cmake/version.cmake"
   BYPRODUCTS "${CMAKE_BINARY_DIR}/generated/pt_version.h")
 
 add_library(pt_engine STATIC ${PT_ENGINE_SOURCES} ${PT_GAME_SOURCES})
