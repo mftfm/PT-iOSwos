@@ -1672,11 +1672,10 @@ void SyncNeuralToggle(App& app) {
 }
 
 #ifdef PT_IOS
-// Freeze the quality ceiling at startup; current headroom is still checked when
-// choosing resolution and by the existing runtime memory guard. Do not select
-// a profile from the phone's name or assume all installed RAM is available.
+// Freeze only the hardware class, not the available-memory ceiling. Every
+// actual allocation policy still checks process/GPU headroom independently.
 static bool IOSHigherQualityDevice() {
-    static const bool eligible = pt::ios::HigherQualityEligible(SDL_GetSystemRAM(),pt::QuerySystemMemory().free_physical_mb);
+    static const bool eligible = pt::ios::HigherQualityHardware(SDL_GetSystemRAM(),pt::QuerySystemMemory().free_physical_mb);
     return eligible;
 }
 static int IOSStartupWidthCap(double headroom_mb) {
@@ -7139,14 +7138,19 @@ int RunGame(App& app, pt::Vfs& vfs) {
                 const auto render_width_cap = [](double headroom_mb,double gpu_used_mb,double gpu_budget_mb) -> uint32_t {
                     return static_cast<uint32_t>(pt::ios::RuntimeWidthCap(headroom_mb,gpu_used_mb,gpu_budget_mb,IOSHigherQualityDevice()));
                 };
-                const bool needs_render_scale = app.window && low &&
+                const bool needs_render_scale = app.window &&
                     app.options.width > render_width_cap(sampled_headroom, guard_vram_used, guard_vram_budget);
 #else
                 const bool memory_warning = false;
                 const bool needs_render_scale = false;
 #endif
 #ifdef PT_IOS
-                if (!app.textures.MemoryPressure()) app.ios_texture_recovery={};
+                const bool texture_pressure=memory_warning || sampled_headroom<768.0 ||
+                    (guard_vram_budget>0 && guard_vram_used/guard_vram_budget>=0.95);
+                if (texture_pressure) {
+                    app.ios_texture_recovery={};
+                    if (!app.textures.MemoryPressure()) app.textures.SetMemoryPressure(true);
+                } else if (!app.textures.MemoryPressure()) app.ios_texture_recovery={};
                 else if (app.ios_texture_recovery.Sample(SDL_GetTicksNS()*1e-9,sampled_headroom,
                     guard_vram_used,guard_vram_budget,low || memory_warning)) {
                     app.textures.SetMemoryPressure(false);
@@ -7156,15 +7160,10 @@ int RunGame(App& app, pt::Vfs& vfs) {
                 if (low != guard_low || memory_warning || needs_render_scale) {
                     guard_low = low;
                     game.Stages().SetPrefetchAllowed(!low);
-                    if (!low && !memory_warning) {
+                    if (!low && !memory_warning && !needs_render_scale) {
                         pt::LogInfo("memory: room again; predictive stage prefetch remains disabled on iOS");
                     } else {
-#ifdef PT_IOS
-                        if (memory_warning || sampled_headroom<768.0 || (guard_vram_budget>0 && guard_vram_used/guard_vram_budget>=0.95)) {
-                            app.ios_texture_recovery={};
-                            app.textures.SetMemoryPressure(true);
-                        }
-#else
+#ifndef PT_IOS
                         app.textures.SetMemoryPressure(true);
 #endif
 #ifdef PT_IOS
@@ -7925,7 +7924,7 @@ int main(int argc, char** argv) {
             const bool higher_quality = IOSHigherQualityDevice();
             const int memory_width_cap = IOSStartupWidthCap(headroom_mb);
             app.ios_width_limit={memory_width_cap,pt::ios::WidthLimitReason::Memory};
-            if (!settings_loaded && higher_quality && !options.size_set) {
+            if (!settings_loaded && higher_quality && headroom_mb>=3072.0 && !options.size_set) {
                 app.settings.display.width=1920;
                 app.settings.graphics.shadow_quality=2;
                 app.settings.graphics.bloom=true;
