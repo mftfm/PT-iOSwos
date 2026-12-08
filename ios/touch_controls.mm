@@ -227,7 +227,7 @@ bool PTIOSConsumeSettingsRequest() {
     settingsRequested=false;
     return requested;
 }
-void PTIOSRecordFrame(int width, int height) {
+void PTIOSRecordFrame(int width, int height, int cap) {
     static Uint64 started=0;
     static unsigned frames=0;
     if (!fpsEnabled || !activeControls) { started=0; frames=0; return; }
@@ -238,7 +238,7 @@ void PTIOSRecordFrame(int width, int height) {
     ++frames;
     if (now-started>=500000000ull) {
         const double fps=double(frames)*1e9/double(now-started);
-        [activeControls.fpsButton setTitle:[NSString stringWithFormat:@"%.0f FPS · %d×%d",fps,width,height] forState:UIControlStateNormal];
+        [activeControls.fpsButton setTitle:[NSString stringWithFormat:@"%.0f/%d FPS · %d×%d",fps,cap,width,height] forState:UIControlStateNormal];
         started=now; frames=0;
     }
 }
