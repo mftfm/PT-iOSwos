@@ -313,3 +313,18 @@ cannot sign or run this IPA on those physical devices.
 - Upstream PC 1.1.2 was reviewed; its primary changes concern desktop path tracing and extra gameplay. Do not label this iOS candidate as a complete upstream 1.1.2 port.
 
 Validation gates: new CI compile/package/NoJIT checks, clean launch and actual rendering on A15, settings/FPS and resolution changes, pause/resume, controller interaction, MetalFX off/on comparison, voice puzzle completion, memory and thermal behavior, and higher-quality profile on an eligible newer iPhone or iPad. No new benchmark or full gameplay result is claimed.
+
+
+## Version 0.1.8: mobile polish and recovery
+
+This candidate builds on 0.1.7 and the preserved #88/#91 source baselines. It does not claim that 0.1.7 or 0.1.8 have passed physical-device validation.
+
+- Graphics presets now use mobile-specific Performance (960 px, 30 FPS), Balanced (1280 px, 60 FPS), and Quality (1600 px / 1920 px high-tier, 60 FPS) requested widths and limits. User-selected custom settings remain possible. These are not measured frame rates.
+- If BeginFrame cannot allocate its output targets, the game loop backs off to the next lower scene-width tier at most every two seconds and avoids a tight retry loop. Ordinary swapchain timeouts are not classified as allocation failures. The 640 px lower tier cannot solve every allocation failure because native-resolution UI/presentation allocations remain.
+- Automatic resolution recovery requires 60 seconds of continuous healthy observations, at least 2304 MiB process headroom, a known GPU budget with no more than 75% used, nominal thermal state and Low Power Mode off. It increases by at most 128 px per step, only in an in-game menu and never beyond the requested/native/quality limits. Recovery above 1600 px additionally requires 3584 MiB headroom. Sample gaps reset the healthy interval; allocation failure blocks further automatic growth for the session.
+- The FPS overlay persists its visibility preference in iOS user defaults and reports the actual scene extent or MetalFX input extent, rather than only the requested width. The counter measures rendered-frame cadence, not independently verified display presentation FPS.
+- Unsupported ray tracing, desktop texture helpers, frame generation, desktop upscalers and restricted effects are disabled, hidden or limited in the mobile settings UI. MetalFX is shown when its backend reports availability.
+- Proactive texture mip reductions are no longer misleadingly reported as out-of-video-memory failures.
+- The portable C++17 regression test (`tests/ios_render_policy.cpp`) passed locally with `-Wall -Wextra -Werror -pedantic`; both tested source files matched the repository blob hashes. GitHub Actions runs the same test before starting the macOS IPA build. It checks presets, frame-limit normalization, backoff tiers, recovery timing, missing budgets, heat, pressure, sample gaps and allocation-failure lockout.
+
+Version: 0.1.8 / bundle build 9. SDL 3.4.22, Whisper 1.9.6 and MoltenVK 1.4.2 are unchanged from the 0.1.7 candidate. Full iOS compilation, touch/UI behavior, actual recovery allocations, higher-end graphics and sustained performance require CI and device validation. The ASTC cache, ProMotion above 60 FPS and a wholesale upstream PC update are not included.
