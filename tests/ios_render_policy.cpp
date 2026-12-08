@@ -1,4 +1,5 @@
 #include "../ios/render_policy.h"
+#include "../ios/thermal_policy.h"
 #include <cassert>
 #include <iostream>
 #include <limits>
@@ -56,6 +57,22 @@ int main() {
     edit.Queue(11);
     edit.Cancel();
     assert(!edit.Consume(12));
+
+    // Heat and interrupted cooldown must not cause immediate 60 FPS recovery.
+    ThermalPolicy thermal;
+    assert(thermal.FrameLimit(60,0,false,0)==60);
+    assert(thermal.FrameLimit(60,2,false,1)==30);
+    assert(thermal.FrameLimit(60,3,false,2)==20);
+    assert(thermal.FrameLimit(20,2,false,3)==20);
+    for (int i=4;i<=64;++i) assert(thermal.FrameLimit(60,1,false,i)==30);
+    assert(thermal.FrameLimit(60,0,false,65)==30);
+    for (int i=66;i<125;++i) assert(thermal.FrameLimit(60,0,false,i)==30);
+    assert(thermal.FrameLimit(60,0,false,125)==60);
+    assert(thermal.FrameLimit(60,0,true,126)==30);
+    assert(thermal.FrameLimit(60,0,false,127)==30);
+    assert(thermal.FrameLimit(60,0,false,200)==30);
+    for (int i=201;i<260;++i) assert(thermal.FrameLimit(60,0,false,i)==30);
+    assert(thermal.FrameLimit(60,0,false,260)==60);
 
     RenderRecovery r;
     auto sample=[&](double t,bool menu=true,double headroom=3000.0,double used=700.0,double budget=1000.0,bool pressure=false,bool cool=true,int current=960,int desired=1600) {
