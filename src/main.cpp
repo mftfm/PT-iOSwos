@@ -1729,7 +1729,8 @@ static int IOSPresetIndex(const App& app) {
             g.anisotropy==p.anisotropy && g.texture_detail==p.texture_detail &&
             std::abs(g.film_grain-p.grain)<0.001f && g.bloom==p.bloom && !g.depth_of_field &&
             !g.ambient_occlusion && !g.reflections && !g.motion_blur && !g.lens_distortion && !g.lens_ghosts &&
-            !g.enhanced_textures) return i;
+            !g.enhanced_textures && g.ray_quality==0 && !s.ray_tracing.shadows && !s.ray_tracing.contact_shadows &&
+            !s.ray_tracing.ambient_occlusion && !s.ray_tracing.reflections) return i;
     }
     return 3;
 }
@@ -1742,13 +1743,17 @@ void ApplyGraphicsSettings(App& app) {
     // be selected on any device, with pressure-driven fallback.
     auto& mobile=app.settings.graphics;
     mobile.enhanced_textures=false; // desktop helper is not bundled on iOS
-    mobile.shadow_quality=std::clamp(mobile.shadow_quality,0,IOSHigherQualityDevice()?2:1);
+    mobile.shadow_quality=std::clamp(mobile.shadow_quality,0,3);
     mobile.anisotropy=std::clamp(mobile.anisotropy,0,16);
     mobile.texture_detail=std::clamp(mobile.texture_detail,0,2);
     mobile.film_grain=std::clamp(mobile.film_grain,0.0f,1.0f);
     app.textures.SetTextureDetail(mobile.texture_detail);
     auto effective=app.settings;
     const bool reduced=app.ios_effects_pressure.reduced;
+    // A full-size shadow atlas costs 256 MiB. Keep the existing default tier,
+    // permit the original quality only with substantial measured headroom.
+    const int shadow_cap=IOSHigherQualityDevice() ? (pt::QuerySystemMemory().free_physical_mb>=4096.0 ? 3 : 2) : 1;
+    effective.graphics.shadow_quality=std::min(effective.graphics.shadow_quality,shadow_cap);
     if (reduced) {
         effective.graphics.ambient_occlusion=false;
         effective.graphics.reflections=false;
@@ -1759,11 +1764,19 @@ void ApplyGraphicsSettings(App& app) {
         effective.graphics.lens_ghosts=false;
         effective.graphics.shadow_quality=std::min(effective.graphics.shadow_quality,1);
     }
+    // Gate each optional ray tracing path by the pipelines actually created.
+    auto ray=(!reduced && app.scene.RayTracingReady()) ? RayTracingFromApp(effective) : pt::RayTracingSettings{};
+    ray.contact_shadows=ray.contact_shadows&&app.scene.RayContactReady();
+    ray.ambient_occlusion=ray.ambient_occlusion&&app.scene.RayAoReady();
+    ray.reflections=ray.reflections&&app.scene.RayReflectionsReady();
+    ray.full=ray.full&&app.scene.RayFullReady();
+    ray.path_traced=ray.path_traced&&app.scene.RayPathReady();
+    if (!app.scene.RayTracingReady() || reduced) effective.graphics.ray_quality=0;
+    else if (!ray.path_traced && effective.graphics.ray_quality>=4) effective.graphics.ray_quality=ray.full?3:1;
+    else if (!ray.full && effective.graphics.ray_quality>=3) effective.graphics.ray_quality=1;
     const auto& g=effective.graphics;
     app.scene.graphics=g;
-    // The engine's optional RT pipelines must actually initialize before
-    // any ray/path tracing request becomes effective.
-    app.scene.raytracing=(!reduced && app.scene.RayTracingReady()) ? RayTracingFromApp(effective) : pt::RayTracingSettings{};
+    app.scene.raytracing=ray;
 #else
     const auto& g=app.settings.graphics;
     app.scene.graphics=g;
@@ -4415,50 +4428,70 @@ private:
         const bool supported=driver_supported;
 #endif
         const int rt_shadows=supported?s.ray_tracing.shadows:0;
-        const bool rt_ao=supported&&s.ray_tracing.ambient_occlusion;
-        const bool rt_reflections=supported&&s.ray_tracing.reflections;
-        const bool path=supported&&g.ray_quality>=4;
+#ifdef PT_IOS
+        const bool ao_ready=supported&&app_.scene.RayAoReady();
+        const bool reflection_ready=supported&&app_.scene.RayReflectionsReady();
+        const bool full_ready=supported&&app_.scene.RayFullReady();
+        const bool path_ready=full_ready&&app_.scene.RayPathReady();
+#else
+        const bool ao_ready=supported,reflection_ready=supported,full_ready=supported,path_ready=supported;
+#endif
+        const bool rt_ao=ao_ready&&s.ray_tracing.ambient_occlusion;
+        const bool rt_reflections=reflection_ready&&s.ray_tracing.reflections;
+        const bool path=path_ready&&g.ray_quality>=4;
         auto note=[&](bool traced,const char* base){return path?"pc_note_in_path_tracing":traced&&!ready?"pc_note_restart":base;};
         pt::game::PcSettingSection lighting{"pc_graphics_lighting",0,{}};
         std::vector<std::string> shadow_values{"pc_off","pc_preset_low","pc_preset_medium","pc_preset_original"};
 #ifdef PT_IOS
         // Keep indices compatible with the original shadow setter when RT is available.
         if(supported){shadow_values.push_back("pc_rt_sharp_long");shadow_values.push_back("pc_rt_soft_long");}
-        else shadow_values.resize(IOSHigherQualityDevice()?3:2);
+        // Keep the full set of raster requests; report the effective tier below.
 #else
         if(supported){shadow_values.push_back("pc_rt_sharp_long");shadow_values.push_back("pc_rt_soft_long");}
 #endif
         auto shadows=Row(kShadowQuality,"pc_shadows",std::move(shadow_values),rt_shadows>0?3+rt_shadows:g.shadow_quality,note(rt_shadows>0,"pc_note_shadows"));
-        shadows.wrap=false;shadows.enabled=!path;lighting.rows.push_back(std::move(shadows));
+        shadows.wrap=false;shadows.enabled=!path;
+#ifdef PT_IOS
+        if (!rt_shadows && g.shadow_quality>app_.scene.graphics.shadow_quality) shadows.note="Requested quality limited by current memory/thermal tier.";
+#endif
+        lighting.rows.push_back(std::move(shadows));
         auto contact=RtSwitchRow(kRtContact,"pc_rt_contact",s.ray_tracing.contact_shadows,"pc_note_rt_contact");
         if(path){contact.note="pc_note_in_path_tracing";contact.enabled=false;}
 #ifdef PT_IOS
-        contact.enabled=supported&&!path;
+        contact.enabled=supported&&app_.scene.RayContactReady()&&!path;
         if (!supported) contact.note=driver_supported?"Ray tracing pipeline initialization failed.":std::format("Unavailable: {}",reason);
+        else if (!app_.scene.RayContactReady()) contact.note="Contact shadow pipeline unavailable.";
+        else if (app_.ios_effects_pressure.reduced) contact.note="Temporarily reduced by memory/thermal protection; preference retained.";
 #endif
         lighting.rows.push_back(std::move(contact));
         std::vector<std::string> traced{"pc_off","pc_standard"};
-        if(supported)traced.push_back("pc_ray_traced");
+        if(ao_ready)traced.push_back("pc_ray_traced");
         auto ao=Row(kRasterAo,"pc_rt_ao",traced,rt_ao?2:g.ambient_occlusion?1:0,note(rt_ao,"pc_note_ao"));
         ao.wrap=false;ao.enabled=!path;
 #ifdef PT_IOS
         if(app_.ios_effects_pressure.reduced) ao.note="Temporarily reduced by memory/thermal protection; preference retained.";
 #endif
         lighting.rows.push_back(std::move(ao));
+        traced={"pc_off","pc_standard"};
+        if(reflection_ready)traced.push_back("pc_ray_traced");
         auto reflections=Row(kRasterReflections,"pc_reflections",std::move(traced),rt_reflections?2:g.reflections?1:0,note(rt_reflections,"pc_note_reflections"));
         reflections.wrap=false;reflections.enabled=!path;
 #ifdef PT_IOS
         if(app_.ios_effects_pressure.reduced) reflections.note="Temporarily reduced by memory/thermal protection; preference retained.";
 #endif
         lighting.rows.push_back(std::move(reflections));
-        std::vector<std::string> ray_values{"pc_ray_balanced","pc_preset_high","pc_preset_ultra"};
-        if(supported) ray_values.push_back("pc_ray_path_traced");
+        std::vector<std::string> ray_values{"pc_ray_balanced","pc_preset_high"};
+        if(full_ready) ray_values.push_back("pc_preset_ultra");
+        if(path_ready) ray_values.push_back("pc_ray_path_traced");
         const int ray_index=g.ray_quality>=4?3:g.ray_quality>=2?2:std::max(g.ray_quality,0);
-        auto quality=Row(kRayQuality,"pc_ray_quality",std::move(ray_values),supported?ray_index:std::min(ray_index,2),"pc_note_ray_quality");
+        const int visible_ray_index=std::min(ray_index,static_cast<int>(ray_values.size())-1);
+        auto quality=Row(kRayQuality,"pc_ray_quality",std::move(ray_values),visible_ray_index,"pc_note_ray_quality");
         quality.enabled=supported&&(rt_shadows>0||rt_ao||rt_reflections||path);
 #ifdef PT_IOS
         quality.enabled=supported;
         if (!supported) quality.note=driver_supported?"Ray tracing pipeline initialization failed.":std::format("Unavailable: {}",reason);
+        else if(app_.ios_effects_pressure.reduced) quality.note="Temporarily reduced by memory/thermal protection; preference retained.";
+        else if(!path_ready) quality.note="Path tracing pipelines unavailable; supported ray modes only.";
 #endif
         lighting.rows.push_back(std::move(quality));
         if(supported&&(g.ray_quality>=3||rt_shadows>0||rt_ao||rt_reflections||s.ray_tracing.contact_shadows)){
