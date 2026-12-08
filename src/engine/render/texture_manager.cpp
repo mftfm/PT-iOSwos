@@ -467,7 +467,9 @@ uint32_t TextureManager::Create(const std::string& name, gpu::Format format, std
         desc.name = enhanced ? "enhanced textures" : "textures";
         return device_->CreateImage(desc, image);
     };
+    bool allocation_retried = false;
     while (!create_image()) {
+        allocation_retried = true;
         if (enhanced) {
             return kWhite;
         }
@@ -484,8 +486,14 @@ uint32_t TextureManager::Create(const std::string& name, gpu::Format format, std
             return kWhite;
         }
     }
-    if (dropped) {
-        LogWarn("texture: {} loaded at {}x{} without its {} largest mips: out of video memory", name, mips[0].width, mips[0].height, dropped);
+    if (dropped && allocation_retried) {
+        LogWarn("texture: {} loaded at {}x{} without its {} largest mips after GPU allocation failure", name, mips[0].width, mips[0].height, dropped);
+    } else if (dropped) {
+        // The memory policy already reports changes to its cap. Do not label
+        // each proactive mip reduction as a GPU allocation failure.
+#ifndef PT_IOS
+        LogInfo("texture: {} loaded at {}x{} without its {} largest mips (memory policy)", name, mips[0].width, mips[0].height, dropped);
+#endif
     }
     const auto aligned_size = [](uint64_t size) { return (size + 15ull) & ~15ull; };
     uint64_t total = 0;
