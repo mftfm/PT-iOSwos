@@ -206,7 +206,7 @@ bool SceneRenderer::Init(Renderer& renderer, TextureManager& textures) {
         volume.depth_compare = gpu::CompareOp::LessOrEqual;
         volume.blend = gpu::BlendMode::Additive;
         volume.depth_bounds = light_depth_bounds_;
-        if (rt_->Init(*gpu_, textures.BindingLayout(), frame_layout_)) {
+        if (rt_ && rt_->Init(*gpu_, textures.BindingLayout(), frame_layout_)) {
             volume.layout = rt_->Layout();
             light_rt_ = gpu_->CreateGraphicsPipeline(volume);
             volume.fragment = "light_contact.frag";
@@ -263,7 +263,7 @@ bool SceneRenderer::Init(Renderer& renderer, TextureManager& textures) {
         }
         if (!light_rt_) {
             LogError("ray tracing: RT shadow pass creation failed, option disabled");
-            rt_->Shutdown();
+            if (rt_) rt_->Shutdown();
             rt_.reset();
         }
     }
