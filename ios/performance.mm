@@ -30,7 +30,10 @@ bool PTIOSConsumeMemoryWarning() {
 }
 
 static bool g_thermal_effects_limited=false;
-bool PTIOSThermalEffectsLimited() { return g_thermal_effects_limited; }
+bool PTIOSThermalEffectsLimited() {
+    NSProcessInfo* info=NSProcessInfo.processInfo;
+    return g_thermal_effects_limited || info.thermalState>=NSProcessInfoThermalStateSerious || info.lowPowerModeEnabled;
+}
 static int g_effective_frame_limit=60;
 static const char* g_frame_limit_reason="Normal";
 int PTIOSGetEffectiveFrameLimit() { return g_effective_frame_limit; }
@@ -58,7 +61,7 @@ int PTIOSFrameLimit(int requested, SDL_Window* window, bool menu) {
     g_thermal_effects_limited=policy.reduced || thermal>=2 || low_power;
     const int effective=menu ? std::min(thermal_cap,60) : thermal_cap;
     g_effective_frame_limit=effective;
-    g_frame_limit_reason=thermal>=3 ? "Critical thermal state" : low_power ? "Low Power Mode" : thermal>=2 ? "Serious thermal state" : policy.reduced ? "Thermal cooldown" : thermal==1 && display_cap>60 ? "Fair thermal state" : menu && thermal_cap>60 ? "Menu limit" : display_cap<pt::ios::NormalizeFrameLimit(requested) ? "Display limit" : "Normal";
+    g_frame_limit_reason=thermal>=3 ? "Critical thermal state" : low_power ? "Low Power Mode" : thermal>=2 ? "Serious thermal state" : policy.reduced ? "Thermal cooldown" : thermal==1 && display_cap>60 ? "Fair thermal state" : policy.high_refresh_reduced && display_cap>60 ? "High-refresh cooldown" : menu && thermal_cap>60 ? "Menu limit" : display_cap<pt::ios::NormalizeFrameLimit(requested) ? "Display limit" : "Normal";
     static int last_thermal = -1;
     static int last_requested = -1;
     static int last_effective = -1;
