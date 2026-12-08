@@ -2,7 +2,15 @@
 
 Maintained by **MftFM**. This fork is based on IlieBanda's native iOS adaptation of LoreanXavier's Hallway Engine / pt-pc. Versions below identify the iOS fork, not upstream PC releases.
 
-## 0.1.11 — Hallway FPS and graphics controls (release candidate)
+## 0.1.11.1 — Build hotfix and high-refresh support (release candidate)
+
+- Fix `src/main.cpp:2677` duplicate local variable `mode`, the compiler error that stopped build #96 after portable tests passed.
+- Restore explicit 20/30/60/90/120 FPS settings. Read the attached UIKit screen maximum refresh, clamp to physical capability and use conservative fallback when unknown. Keep 60 FPS defaults and menu cap, fair thermal cap of 60 for high-refresh requests, serious/Low Power cap of 30 and critical cap of 20.
+- Preserve requested high FPS and VSync across restarts; remove hidden settings-loader resets. Reset pacing deadlines when effective caps change; omit duplicate software pacing only for verified 60 Hz FIFO hardware, not ProMotion.
+- Public version 0.1.11.1 in engine, launcher and versioned IPA artifact; Apple three-component bundle version 0.1.11, build 13. Validate both during packaging.
+- Extend portable regression tests for display capabilities, 120 FPS, thermal limits and pacing. Retain the 0.1.11 texture, resolution and navigation fixes. Actual high-refresh presentation and A15 hallway performance remain unverified.
+
+## 0.1.11 — Hallway FPS and graphics controls (failed build #96)
 
 - Fix iOS-only early return that incorrectly routed Sound and Controls to Upscaling. Always expose gamepad sensitivity on the virtual touch controller path.
 - Restore Reduced/Standard/Fine texture detail controls and apply them to actual source mip loading. Increase normal low-memory mip ceilings cautiously, retain emergency caps and allow new texture loads to recover after 60 seconds of verified memory/GPU headroom.
