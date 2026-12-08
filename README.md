@@ -40,7 +40,7 @@
 
 ## Status
 
-Earlier builds have been launched and played on an **iPhone 16 Pro**, including with a **DualShock 4**. The user confirmed that build #88 runs on an A15 iPhone and subsequently reported that the latest adaptive-graphics build works. The corresponding source baselines are preserved in [`stable/ios-build-88-a15`](https://github.com/mftfm/PT-iOSwos/tree/stable/ios-build-88-a15) and [`stable/ios-build-91`](https://github.com/mftfm/PT-iOSwos/tree/stable/ios-build-91). Build #91's artifact identity has not been independently confirmed. The 0.1.7 candidate adds dependency and settings fixes and still requires CI and device validation. MetalFX is optional and can reduce performance. Full game completion, sustained FPS and additional device families remain unverified.
+Earlier builds have been launched and played on an **iPhone 16 Pro**, including with a **DualShock 4**. The user confirmed that build #88 runs on an A15 iPhone and subsequently reported that the latest adaptive-graphics build works. The corresponding source baselines are preserved in [`stable/ios-build-88-a15`](https://github.com/mftfm/PT-iOSwos/tree/stable/ios-build-88-a15) and [`stable/ios-build-91`](https://github.com/mftfm/PT-iOSwos/tree/stable/ios-build-91). Build #91's artifact identity has not been independently confirmed. The 0.1.8 candidate adds dependency updates, mobile presets, allocation backoff, conservative resolution recovery, and a host regression-test gate. It still requires a successful IPA build and physical-device validation. MetalFX is optional and can reduce performance. Full game completion, sustained FPS and additional device families remain unverified.
 
 This is an iOS adaptation of the original project, not an independent recreation of its engine. The source snapshot is based on upstream commit [`d0a9b8f`](https://github.com/LoreanXavier/pt-pc/commit/d0a9b8f).
 
@@ -67,7 +67,19 @@ Imported resources and saves stay on the device. See [iOS build notes and valida
 
 ## Controls
 
-Left stick moves; right stick looks. **A** confirms/interacts, **B** goes back, **ZOOM** holds R3, and the pause button opens the menu. **Settings** opens the in-game graphics settings; **FPS** toggles the rendered-frame-rate and resolution display. Touch controls reset on cancellation and application/window transitions. Touch sensitivity and multi-touch behavior are still being tested.
+Left stick moves; right stick looks. **A** confirms/interacts, **B** goes back, **ZOOM** holds R3, and the pause button opens the menu. **Settings** opens the in-game graphics settings; **FPS** toggles the rendered-frame-rate and internal rendering resolution display (the preference is remembered). Touch controls reset on cancellation and application/window transitions. Touch sensitivity and multi-touch behavior are still being tested.
+
+## Mobile graphics
+
+| Preset | Requested scene width | FPS ceiling |
+| --- | ---: | ---: |
+| Performance | 960 px | 30 |
+| Balanced | 1280 px | 60 |
+| Quality | 1600 px / 1920 px on eligible devices | 60 |
+
+These are settings, not measured FPS. The engine may reduce the scene extent based on available process memory and GPU allocation pressure. A failed output-target allocation backs off to a smaller extent, and automatic resolution recovery requires at least 60 seconds of healthy memory observations, nominal thermal state, Low Power Mode off, and an open in-game menu. Recovery stops after an allocation failure for the rest of that session. MetalFX remains optional. Unsupported desktop graphics paths are unavailable on iOS.
+
+The portable graphics-policy tests run before the macOS IPA build in GitHub Actions. A passing policy test does not validate the Vulkan/Metal renderer on a phone.
 
 ## Credits and license
 
