@@ -21,7 +21,7 @@ struct ThermalPolicy {
             }
         }
         // Critical temperature warrants a lower ceiling than serious heat.
-        const int cap=thermal>=3 ? 20 : reduced ? 30 : 60;
+        const int cap=thermal>=3 ? 20 : reduced ? 30 : thermal==1 ? 60 : 120;
         return std::min(requested > 0 ? requested : 60, cap);
     }
 };
