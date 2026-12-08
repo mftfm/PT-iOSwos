@@ -74,6 +74,37 @@ int main() {
     for (int i=201;i<260;++i) assert(thermal.FrameLimit(60,0,false,i)==30);
     assert(thermal.FrameLimit(60,0,false,260)==60);
 
+    // Readable mips recover with available memory; hard limits remain.
+    assert(TextureDimensionCap(200,2,false)==64);
+    assert(TextureDimensionCap(400,2,false)==128);
+    assert(TextureDimensionCap(700,2,false)==256);
+    assert(TextureDimensionCap(968,1,false)==512);
+    assert(TextureDimensionCap(1400,1,false)==512);
+    assert(TextureDimensionCap(1400,2,false)==1024);
+    assert(TextureDimensionCap(1400,2,true)==512);
+    assert(TextureDimensionCap(2500,2,false)==2048);
+    assert(TextureDimensionCap(2500,0,false)==512);
+    assert(TextureDimensionCap(std::numeric_limits<double>::quiet_NaN(),2,false)==64);
+    TexturePressureRecovery texture;
+    for (int i=0;i<60;i+=2) assert(!texture.Sample(i,2000,700,1000,false));
+    assert(texture.Sample(60,2000,700,1000,false));
+    assert(!texture.Sample(62,2000,700,1000,true));
+    assert(!texture.Sample(64,2000,700,0,false));
+    assert(!texture.Sample(66,2000,900,1000,false));
+    assert(!texture.Sample(68,2000,700,1000,false));
+    assert(!texture.Sample(130,2000,700,1000,false));
+
+    // The 60 Hz FIFO path must not double pace; lower, unknown, high refresh
+    // and non-FIFO modes retain the software limiter.
+    assert(!UseSoftwareFrameLimit(60,true,60));
+    assert(!UseSoftwareFrameLimit(60,true,59.94));
+    assert(UseSoftwareFrameLimit(30,true,60));
+    assert(UseSoftwareFrameLimit(20,true,60));
+    assert(UseSoftwareFrameLimit(60,false,60));
+    assert(UseSoftwareFrameLimit(60,true,120));
+    assert(UseSoftwareFrameLimit(60,true,0));
+    assert(UseSoftwareFrameLimit(60,true,std::numeric_limits<double>::quiet_NaN()));
+
     RenderRecovery r;
     auto sample=[&](double t,bool menu=true,double headroom=3000.0,double used=700.0,double budget=1000.0,bool pressure=false,bool cool=true,int current=960,int desired=1600) {
         return r.Sample(t,headroom,used,budget,pressure,cool,menu,current,desired);
