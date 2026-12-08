@@ -91,6 +91,7 @@ static __weak PTControls* activeControls;
         [self.settingsButton setTitle:@"Settings" forState:UIControlStateNormal];
         [self.settingsButton addTarget:self action:@selector(openSettings) forControlEvents:UIControlEventTouchUpInside];
         self.settingsButton.accessibilityLabel=@"Game settings";
+        fpsEnabled=[NSUserDefaults.standardUserDefaults boolForKey:@"pt.showFPS"];
         self.fpsButton=[UIButton buttonWithType:UIButtonTypeSystem];
         [self.fpsButton setTitle:@"FPS" forState:UIControlStateNormal];
         [self.fpsButton addTarget:self action:@selector(toggleFPS) forControlEvents:UIControlEventTouchUpInside];
@@ -98,6 +99,8 @@ static __weak PTControls* activeControls;
         for (UIButton* button in @[self.settingsButton,self.fpsButton]) {
             [button setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
             button.titleLabel.font=[UIFont monospacedDigitSystemFontOfSize:11 weight:UIFontWeightMedium];
+            button.titleLabel.adjustsFontSizeToFitWidth=YES;
+            button.titleLabel.minimumScaleFactor=0.75;
             button.backgroundColor=[UIColor colorWithWhite:0 alpha:0.35];
             button.layer.cornerRadius=9;
             [self addSubview:button];
@@ -107,7 +110,11 @@ static __weak PTControls* activeControls;
     } return self;
 }
 - (void)openSettings { settingsRequested=true; }
-- (void)toggleFPS { fpsEnabled=!fpsEnabled; if (!fpsEnabled) [self.fpsButton setTitle:@"FPS" forState:UIControlStateNormal]; }
+- (void)toggleFPS {
+    fpsEnabled=!fpsEnabled;
+    [NSUserDefaults.standardUserDefaults setBool:fpsEnabled forKey:@"pt.showFPS"];
+    if (!fpsEnabled) [self.fpsButton setTitle:@"FPS" forState:UIControlStateNormal];
+}
 - (void)reset { ResetPad(); [self.left reset]; [self.right reset]; for (UIButton* b in self.buttons) { b.highlighted=NO; b.selected=NO; } }
 - (void)didMoveToWindow { [super didMoveToWindow]; if (!self.window) [self reset]; }
 - (void)dealloc { [NSNotificationCenter.defaultCenter removeObserver:self]; ResetPad(); }
