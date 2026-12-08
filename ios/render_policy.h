@@ -35,6 +35,33 @@ inline int SelectableWidthCap(double headroom_mb, double gpu_used, double gpu_bu
     return base;
 }
 
+// Use the same safety ceiling for manual scene resizing and the memory guard.
+// A manual request can recover within this ceiling instead of being stuck at
+// an old low resolution for the whole session.
+inline int RuntimeWidthCap(double headroom_mb, double used, double budget, bool high_tier) {
+    int cap=SelectableWidthCap(headroom_mb,used,budget,high_tier);
+    if (!std::isfinite(headroom_mb) || headroom_mb<512.0) cap=640;
+    else if (headroom_mb<768.0) cap=768;
+    else if (headroom_mb<1024.0) cap=896;
+    else if (headroom_mb<1536.0) cap=1024;
+    else if (headroom_mb<2048.0) cap=1280;
+    if (std::isfinite(used) && std::isfinite(budget) && budget>0.0 && used>=0.0) {
+        const double ratio=used/budget;
+        if (ratio>=0.97) cap=std::min(cap,768);
+        else if (ratio>=0.93) cap=std::min(cap,896);
+        else if (ratio>=0.88) cap=std::min(cap,1280);
+    }
+    return cap;
+}
+inline int ManualWidthCap(double headroom_mb, double used, double budget, bool high_tier,
+                          bool allocation_pending, int current) {
+    int cap=RuntimeWidthCap(headroom_mb,used,budget,high_tier);
+    const bool safe_to_grow=std::isfinite(headroom_mb) && headroom_mb>=768.0 &&
+        std::isfinite(used) && std::isfinite(budget) && budget>0.0 && used>=0.0 && used/budget<0.85;
+    if (allocation_pending || !safe_to_grow) cap=std::min(cap,current);
+    return cap;
+}
+
 // Repeated menu adjustments should not recreate GPU render targets for every
 // intermediate choice. The last choice wins after a brief quiet interval.
 struct RenderChange {
