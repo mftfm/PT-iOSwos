@@ -1705,9 +1705,8 @@ static void IOSApplyRequestedResolution(App& app) {
     const double headroom=pt::QuerySystemMemory().free_physical_mb;
     double used=0.0,budget=0.0;
     app.renderer.Gpu().DeviceLocalUsage(used,budget);
-    int limit=pt::ios::SelectableWidthCap(headroom,used,budget,IOSHigherQualityDevice());
-    if (app.renderer.TargetAllocationPending() || headroom<1536.0 || (budget>0.0 && used/budget>=0.88))
-        limit=std::min(limit,static_cast<int>(app.options.width));
+    const int limit=pt::ios::ManualWidthCap(headroom,used,budget,IOSHigherQualityDevice(),
+        app.renderer.TargetAllocationPending(),static_cast<int>(app.options.width));
     app.ios_render_recovery.Reset();
     IOSSetEffectiveRenderWidth(app,std::min(app.settings.display.width,limit));
     pt::LogInfo("ios: requested render width {}, effective {}x{}",app.settings.display.width,app.options.width,app.options.height);
@@ -7078,24 +7077,8 @@ int RunGame(App& app, pt::Vfs& vfs) {
 #ifdef PT_IOS
                 const bool memory_warning = PTIOSConsumeMemoryWarning();
                 const double sampled_headroom = pt::QuerySystemMemory().free_physical_mb;
-                const auto render_width_cap = [](double headroom_mb, double gpu_used_mb, double gpu_budget_mb) -> uint32_t {
-                    uint32_t cap = IOSHigherQualityDevice() && headroom_mb >= 3072.0 ? 1920 : 1600;
-                    if (headroom_mb < 512.0) cap = 640;
-                    else if (headroom_mb < 768.0) cap = 768;
-                    else if (headroom_mb < 1024.0) cap = 896;
-                    else if (headroom_mb < 1536.0) cap = 1024;
-                    else if (headroom_mb < 2048.0) cap = 1280;
-                    // Apple GPUs share physical memory with the CPU, but still
-                    // expose a driver allocation budget. Use it as an additional
-                    // signal instead of assuming that process headroom alone
-                    // describes render-target pressure.
-                    if (gpu_budget_mb > 0.0) {
-                        const double fraction = gpu_used_mb / gpu_budget_mb;
-                        if (fraction >= 0.97) cap = std::min(cap, 768u);
-                        else if (fraction >= 0.93) cap = std::min(cap, 896u);
-                        else if (fraction >= 0.88) cap = std::min(cap, 1280u);
-                    }
-                    return cap;
+                const auto render_width_cap = [](double headroom_mb,double gpu_used_mb,double gpu_budget_mb) -> uint32_t {
+                    return static_cast<uint32_t>(pt::ios::RuntimeWidthCap(headroom_mb,gpu_used_mb,gpu_budget_mb,IOSHigherQualityDevice()));
                 };
                 const bool needs_render_scale = app.window && low &&
                     app.options.width > render_width_cap(sampled_headroom, guard_vram_used, guard_vram_budget);
@@ -7167,7 +7150,7 @@ int RunGame(App& app, pt::Vfs& vfs) {
                     if (SDL_GetWindowSizeInPixels(app.window,&native_w,&native_h) && native_w>0 && native_h>0) {
                         const int current=static_cast<int>(app.options.width);
                         const int desired=std::min({app.settings.display.width,native_w,
-                            pt::ios::SelectableWidthCap(sampled_headroom,guard_vram_used,guard_vram_budget,IOSHigherQualityDevice())});
+                            pt::ios::RuntimeWidthCap(sampled_headroom,guard_vram_used,guard_vram_budget,IOSHigherQualityDevice())});
                         const bool menu=ui_ready && ui.MenuOpen() && !ui.BootSplashShown() && !ui.ShaderScreenShown() && !ui.TexturesScreenShown();
                         const int next=app.ios_render_recovery.Sample(SDL_GetTicksNS()*1e-9,sampled_headroom,
                             guard_vram_used,guard_vram_budget,low || memory_warning || app.ios_render_change.pending,PTIOSCanRestoreQuality(),menu,current,desired);
