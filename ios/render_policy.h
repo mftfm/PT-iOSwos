@@ -99,7 +99,7 @@ struct RenderChange {
 // Preserve readable textures when there is headroom, but never override emergency caps.
 // Native BC images are much smaller than CPU-decoded RGBA; use the same conservative
 // limits until device measurements justify more aggressive compressed budgets.
-inline unsigned TextureDimensionCap(double headroom_mb, int detail, bool pressure, bool native_bc=false) {
+inline unsigned TextureDimensionCap(double headroom_mb, int detail, bool pressure, bool native_bc=false, bool large_budget=false) {
     if (!std::isfinite(headroom_mb) || headroom_mb < 256.0) return 64;
     if (headroom_mb < 512.0) return 128;
     if (headroom_mb < 768.0) return 256;
@@ -110,6 +110,9 @@ inline unsigned TextureDimensionCap(double headroom_mb, int detail, bool pressur
     // Fine can keep a 2048px compressed source mip in the same approximate
     // allocation budget as a 1024px RGBA8 mip. Never extend the decoded path.
     if (native_bc && detail>=2 && headroom_mb>=1536.0 && !pressure) cap=2048;
+    // Explicit Fine mode on a large-memory device may retain the original
+    // 4K native compressed mip. Decoded RGBA stays on the proven cap.
+    if (native_bc && large_budget && detail>=2 && headroom_mb>=6144.0 && !pressure) cap=4096;
     if (detail <= 0) cap=std::min(cap,512u);
     if (pressure) cap=std::min(cap,512u);
     return cap;
@@ -122,7 +125,7 @@ struct EffectsPressure {
     double healthy_since=-1.0, last_sample=-1.0;
     bool Sample(double now,double headroom,double used,double budget,bool warning,bool thermal) {
         const bool valid=std::isfinite(used)&&std::isfinite(budget)&&budget>0&&used>=0;
-        const bool danger=warning||thermal||!std::isfinite(headroom)||headroom<512.0||
+        const bool danger=warning||thermal||!std::isfinite(headroom)||headroom<768.0||
             (valid&&used/budget>=0.95);
         if (danger) { reduced=true; healthy_since=-1.0; }
         else if (reduced) {
