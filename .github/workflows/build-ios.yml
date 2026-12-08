@@ -27,7 +27,19 @@ permissions:
   contents: read
 
 jobs:
+  policy-tests:
+    name: iOS graphics policy regression tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and run portable policy tests
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror -pedantic tests/ios_render_policy.cpp -o /tmp/ios-render-policy
+          /tmp/ios-render-policy
+
   build:
+    needs: policy-tests
     name: Build unsigned iOS IPA
     runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     timeout-minutes: 75
