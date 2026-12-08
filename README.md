@@ -20,7 +20,7 @@
   <a href="docs/ios.md">Technical notes</a>
 </p>
 
-> **Latest build: 0.1.12.1** — [CI build #99](https://github.com/mftfm/PT-iOSwos/actions/runs/48009935891) passed automated policy tests, iOS compilation and package checks. Earlier fork builds were tested on **iPhone 13 mini (A15)** by MftFM. This exact binary still needs device regression testing; other models are intended targets, not confirmed results.
+> **Latest release: [v0.1.12.1](https://github.com/mftfm/PT-iOSwos/releases/tag/v0.1.12.1)** — [CI build #99](https://github.com/mftfm/PT-iOSwos/actions/runs/48009935891) passed automated policy tests, iOS compilation and package checks. The exact unsigned IPA and SHA-256 checksum are published as a pre-release. Earlier fork builds were tested on **iPhone 13 mini (A15)** by MftFM. This exact binary still needs device regression testing; other models are intended targets, not confirmed results.
 
 ## 🎮 About the project
 
@@ -42,7 +42,7 @@ The original renderer required Vulkan BC texture compression and used large comb
 | Interface | Direct Settings/FPS buttons, steady nonanimated FPS/resolution readout, actual versus requested resolution, separate Sound and Controls tabs |
 | Reliability | Atomic settings writes, render allocation fallback, recoverable texture pressure, persistent preferences, optional diagnostics, automated build verification |
 
-## 📱 Compatibility
+## Compatibility
 
 **Requires iOS/iPadOS 18.0 or later. A14+ or M-series is the recommended hardware target, not a hardcoded model whitelist.** Runtime Vulkan features, available memory and thermal state determine whether the engine can start and which settings it can use.
 
@@ -63,9 +63,9 @@ Original upstream reported testing on iPhone 16 Pro; that is not validation of t
 
 Apple's [iOS 18](https://support.apple.com/en-us/104985) and [iPadOS 18](https://support.apple.com/en-us/104986) compatibility lists describe OS eligibility, not RE:P.T. gameplay compatibility.
 
-## 📦 Installation
+## Installation
 
-1. Download the unsigned IPA from [Releases](https://github.com/mftfm/PT-iOSwos/releases), or retrieve the exact [build #99 artifact](https://github.com/mftfm/PT-iOSwos/actions/runs/48009935891/artifacts/16144878945). Verify its accompanying SHA-256 checksum.
+1. 📥 Download [REPT-iOS-0.1.12.1-unsigned.ipa](https://github.com/mftfm/PT-iOSwos/releases/download/v0.1.12.1/REPT-iOS-0.1.12.1-unsigned.ipa) and its [SHA-256 checksum](https://github.com/mftfm/PT-iOSwos/releases/download/v0.1.12.1/REPT-iOS-0.1.12.1-unsigned.ipa.sha256). The [release page](https://github.com/mftfm/PT-iOSwos/releases/tag/v0.1.12.1) includes the changelog and source identity. Verify the checksum before signing.
 2. Sign and install with an authorized sideloading method. CPU JIT is not required by design.
 3. Launch **RE:P.T.** and import your own extracted US P.T. game dump (CUSA01127) containing:
    - `chunk1.psarc`
