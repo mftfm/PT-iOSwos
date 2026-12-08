@@ -49,6 +49,27 @@ for KEY in UIFileSharingEnabled LSSupportsOpeningDocumentsInPlace; do
   fi
 done
 echo "Verified Files app sharing: UIFileSharingEnabled and LSSupportsOpeningDocumentsInPlace"
+# The engine version and Info.plist must use the same release identity.
+python3 - "$INFO_PLIST" "$BUILD/generated/pt_version.h" <<'PY'
+import pathlib, plistlib, re, sys
+info = plistlib.loads(pathlib.Path(sys.argv[1]).read_bytes())
+header = pathlib.Path(sys.argv[2]).read_text()
+match = re.search(r'^#define PT_VERSION "([^\"]+)"
+python3 "$ROOT/script/audit_nojit.py" "$BUILD/PT.app" > "$ROOT/build/ios-validation.json"
+if [ -n "$GAME_DIR" ]; then
+  OUTPUT="$ROOT/dist/PT-iOS-with-game-unsigned.ipa"
+else
+  OUTPUT="$ROOT/dist/PT-iOS-unsigned.ipa"
+fi
+python3 "$ROOT/script/package_ios.py" "$BUILD/PT.app" "$OUTPUT"
+, header, re.M)
+assert match and match.group(1) == info['CFBundleShortVersionString'], 'Engine and bundle version mismatch'
+assert info['CFBundleDisplayName'] == 'RE:P.T.', 'Unexpected display name'
+assert info['CFBundleIdentifier'] == 'dev.local.pt.ios', 'Unexpected bundle identifier'
+assert (pathlib.Path(sys.argv[1]).parent / 'Licenses' / 'PORT-LICENSE.txt').is_file(), 'Missing license'
+assert (pathlib.Path(sys.argv[1]).parent / 'Licenses' / 'CREDITS.txt').is_file(), 'Missing credits'
+print('Verified RE:P.T. version:', match.group(1), 'bundle build:', info['CFBundleVersion'])
+PY
 python3 "$ROOT/script/audit_nojit.py" "$BUILD/PT.app" > "$ROOT/build/ios-validation.json"
 if [ -n "$GAME_DIR" ]; then
   OUTPUT="$ROOT/dist/PT-iOS-with-game-unsigned.ipa"
