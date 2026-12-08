@@ -45,6 +45,17 @@ int main() {
     assert(LowerRenderWidth(2560)==2304);
     assert(LowerRenderWidth(2304)==1920);
 
+    // Manual resolution may increase within a measured safe tier; unknown
+    // budgets and active allocation failures must not permit an increase.
+    assert(RuntimeWidthCap(968,700,1000,false)==896);
+    assert(RuntimeWidthCap(1400,700,1000,false)==1024);
+    assert(RuntimeWidthCap(2500,950,1000,false)==896);
+    assert(RuntimeWidthCap(7000,600,1000,true)==2560);
+    assert(ManualWidthCap(1400,700,1000,false,false,768)==1024);
+    assert(ManualWidthCap(1400,700,1000,false,true,768)==768);
+    assert(ManualWidthCap(1400,700,0,false,false,768)==768);
+    assert(ManualWidthCap(400,700,1000,false,false,1024)==640);
+
     // Every intermediate edit moves the deadline; only the last edit applies.
     RenderChange edit;
     assert(!edit.Consume(0));
