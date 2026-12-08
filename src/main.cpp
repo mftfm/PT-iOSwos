@@ -6920,11 +6920,16 @@ int RunGame(App& app, pt::Vfs& vfs) {
             const auto& ios_upscale=app.scene.UpscaleStatistics();
             PTIOSRecordFrame(static_cast<int>(ios_upscale.active ? ios_upscale.render.width : ios_extent.width),
                              static_cast<int>(ios_upscale.active ? ios_upscale.render.height : ios_extent.height));
-            // Frame 30 is still the loading scene on this device. Probe only after
-            // the demo releases control and gameplay has been stable for four seconds.
+            // Full render-target readbacks block the GPU and allocate temporary
+            // CPU buffers. Retain the diagnostic, but don't hitch every normal launch.
+            static const bool ios_render_diagnostics = [] {
+                std::error_code ec;
+                return std::getenv("PT_RENDER_DIAGNOSTICS") != nullptr ||
+                    std::filesystem::exists(UserDataDir() / "render-diagnostics.txt",ec);
+            }();
             static bool ios_render_capture_attempted = false;
             static std::chrono::steady_clock::time_point ios_interactive_since{};
-            const bool ios_live_gameplay = !theater && !date_scene && !game.Paused() &&
+            const bool ios_live_gameplay = ios_render_diagnostics && !ios_render_capture_attempted && !theater && !date_scene && !game.Paused() &&
                 !game.Demos().ControlsPlayer() && ui_ready && !ui.MenuOpen() &&
                 !ui.BootSplashShown() && !ui.ShaderScreenShown() && !ui.TexturesScreenShown();
             const auto ios_diagnostic_now = std::chrono::steady_clock::now();
