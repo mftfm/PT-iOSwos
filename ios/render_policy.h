@@ -19,6 +19,11 @@ inline bool HigherQualityEligible(int ram_mib, double headroom_mb) {
         ((ram_mib >= 7500 && headroom_mb >= 3072.0) ||
          (ram_mib <= 0 && headroom_mb >= 4096.0));
 }
+// Hardware eligibility does not disappear merely because startup memory is busy.
+// Actual allocation ceilings remain independently constrained by live headroom.
+inline bool HigherQualityHardware(int ram_mib,double headroom_mb) {
+    return ram_mib>=7500 || (ram_mib<=0&&std::isfinite(headroom_mb)&&headroom_mb>=4096.0);
+}
 inline int StartupWidthCap(double headroom_mb, bool high_tier) {
     if (!std::isfinite(headroom_mb) || headroom_mb < 512.0) return 960;
     if (headroom_mb < 768.0) return 1088;
