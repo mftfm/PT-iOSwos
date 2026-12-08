@@ -7,6 +7,7 @@
 static SDL_Joystick* touchPad;
 static bool settingsRequested = false;
 static bool fpsEnabled = false;
+static bool fpsMeasurementReset = true;
 static void ResetPad() {
     if (!touchPad) return;
     for (int axis=0;axis<SDL_GAMEPAD_AXIS_COUNT;++axis) SDL_SetJoystickVirtualAxis(touchPad,axis,axis>=SDL_GAMEPAD_AXIS_LEFT_TRIGGER ? -32768 : 0);
@@ -93,7 +94,8 @@ static __weak PTControls* activeControls;
         self.settingsButton.accessibilityLabel=@"Game settings";
         fpsEnabled=[NSUserDefaults.standardUserDefaults boolForKey:@"pt.showFPS"];
         self.fpsButton=[UIButton buttonWithType:UIButtonTypeSystem];
-        [self.fpsButton setTitle:@"FPS" forState:UIControlStateNormal];
+        [self.fpsButton setTitle:(fpsEnabled ? @"FPS …" : @"FPS") forState:UIControlStateNormal];
+        fpsMeasurementReset=true;
         [self.fpsButton addTarget:self action:@selector(toggleFPS) forControlEvents:UIControlEventTouchUpInside];
         self.fpsButton.accessibilityLabel=@"Toggle frame rate display";
         for (UIButton* button in @[self.settingsButton,self.fpsButton]) {
@@ -113,7 +115,8 @@ static __weak PTControls* activeControls;
 - (void)toggleFPS {
     fpsEnabled=!fpsEnabled;
     [NSUserDefaults.standardUserDefaults setBool:fpsEnabled forKey:@"pt.showFPS"];
-    if (!fpsEnabled) [self.fpsButton setTitle:@"FPS" forState:UIControlStateNormal];
+    fpsMeasurementReset=true;
+    [self.fpsButton setTitle:(fpsEnabled ? @"FPS …" : @"FPS") forState:UIControlStateNormal];
 }
 - (void)reset { ResetPad(); [self.left reset]; [self.right reset]; for (UIButton* b in self.buttons) { b.highlighted=NO; b.selected=NO; } }
 - (void)didMoveToWindow { [super didMoveToWindow]; if (!self.window) [self reset]; }
@@ -229,9 +232,11 @@ void PTIOSRecordFrame(int width, int height) {
     static unsigned frames=0;
     if (!fpsEnabled || !activeControls) { started=0; frames=0; return; }
     const Uint64 now=SDL_GetTicksNS();
-    if (!started || now-started>3000000000ull) { started=now; frames=0; return; }
+    if (fpsMeasurementReset || !started || now-started>3000000000ull) {
+        fpsMeasurementReset=false; started=now; frames=0; return;
+    }
     ++frames;
-    if (now-started>=1000000000ull) {
+    if (now-started>=500000000ull) {
         const double fps=double(frames)*1e9/double(now-started);
         [activeControls.fpsButton setTitle:[NSString stringWithFormat:@"%.0f FPS · %d×%d",fps,width,height] forState:UIControlStateNormal];
         started=now; frames=0;
