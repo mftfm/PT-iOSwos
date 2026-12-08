@@ -9,7 +9,8 @@ void PTIOSRecordFrame(int width, int height, int cap);
 #include "../ios/input_display_policy.h"
 #include "../ios/render_policy.h"
 bool PTIOSCanRestoreQuality();
-int PTIOSFrameLimit(int requested);
+int PTIOSFrameLimit(int requested, SDL_Window* window, bool menu);
+int PTIOSGetDisplayMaxHz();
 int PTIOSGetEffectiveFrameLimit();
 const char* PTIOSGetFrameLimitReason();
 bool PTIOSConsumeMemoryWarning();
@@ -2673,14 +2674,14 @@ public:
                                    : metalfx_vsync ? "pc_note_vsync_metalfx"
                                    : s.display.vsync ? "pc_note_vsync" : "pc_note_vsync_off"));
 #ifdef PT_IOS
-        pt::game::PcSettingRow cap = Row(kFpsLimit, "pc_fps_limit", {"20","30","60"}, 2, "pc_note_fps_limit");
-        const auto mode=app_.renderer.Context().swapchain.present_mode;
-        cap.note=std::format("Active limit {} FPS ({}) | GPU {:.1f} ms | {}",PTIOSGetEffectiveFrameLimit(),PTIOSGetFrameLimitReason(),app_.scene.Stats().gpu_ms,
-            mode==VK_PRESENT_MODE_FIFO_KHR?"FIFO":mode==VK_PRESENT_MODE_MAILBOX_KHR?"Mailbox":"Immediate");
-        if (s.display.fps_limit == 20) cap.value=0;
-        else if (s.display.fps_limit == 30) cap.value=1;
-        else if (s.display.fps_limit != 60 && s.display.fps_limit > 0) {
-            cap.values.push_back(std::to_string(s.display.fps_limit)); cap.value=3;
+        pt::game::PcSettingRow cap = Row(kFpsLimit, "pc_fps_limit", {"20","30","60","90","120"}, 2, "pc_note_fps_limit");
+        const auto present_mode=app_.renderer.Context().swapchain.present_mode;
+        cap.note=std::format("Active {} FPS ({}) | Display max {} Hz | GPU {:.1f} ms | {}",PTIOSGetEffectiveFrameLimit(),PTIOSGetFrameLimitReason(),PTIOSGetDisplayMaxHz(),app_.scene.Stats().gpu_ms,
+            present_mode==VK_PRESENT_MODE_FIFO_KHR?"FIFO":present_mode==VK_PRESENT_MODE_MAILBOX_KHR?"Mailbox":"Immediate");
+        constexpr int mobile_caps[]={20,30,60,90,120};
+        for (int i=0;i<5;++i) if(s.display.fps_limit==mobile_caps[i]) cap.value=i;
+        if (s.display.fps_limit!=mobile_caps[cap.value]) {
+            cap.values.push_back(std::to_string(s.display.fps_limit)); cap.value=5;
         }
 #else
         pt::game::PcSettingRow cap = Row(kFpsLimit, "pc_fps_limit", {"pc_unlimited","30","60","90","120","144","165","240","360"}, 0, "pc_note_fps_limit");
@@ -3238,8 +3239,8 @@ public:
             break;
         case kFpsLimit: {
 #ifdef PT_IOS
-            constexpr int limits[] = {20,30,60};
-            if(value>=0 && value<3) s.display.fps_limit = limits[value];
+            constexpr int limits[] = {20,30,60,90,120};
+            if(value>=0 && value<5) s.display.fps_limit = limits[value];
 #else
             constexpr int limits[] = {0,30,60,90,120,144,165,240,360};
             if(value>=0 && value<9) s.display.fps_limit = limits[value];
@@ -7213,10 +7214,10 @@ int RunGame(App& app, pt::Vfs& vfs) {
             const bool menu = ((ui_ready && ui.MenuOpen()) || show_settings || game.Paused()) && !photo_mode;
             int cap = app.settings.display.fps_limit;
 #ifdef PT_IOS
-            cap = PTIOSFrameLimit(cap);
+            cap = PTIOSFrameLimit(cap,app.window,menu);
             static int ios_logged_cap = -1;
             if (cap != ios_logged_cap) {
-                pt::LogInfo("ios: effective frame limit {} (60 Hz mobile target; thermal/power protection may lower it to 30 or 20 Hz)", cap);
+                pt::LogInfo("ios: effective frame limit {} (display, menu and thermal/power limits apply)", cap);
                 ios_logged_cap = cap;
             }
 #endif
@@ -7251,8 +7252,13 @@ int RunGame(App& app, pt::Vfs& vfs) {
                 next_refresh_poll=refresh_now+2000000000ull;
             }
             const bool fifo=app.renderer.Context().swapchain.present_mode==VK_PRESENT_MODE_FIFO_KHR;
-            if (!pt::ios::UseSoftwareFrameLimit(cap,fifo,display_hz)) cap=0;
+            if (!pt::ios::UseSoftwareFrameLimit(cap,fifo,display_hz,PTIOSGetDisplayMaxHz())) cap=0;
 #endif
+            static int previous_pacing_cap=-1;
+            if (cap!=previous_pacing_cap) {
+                frame_deadline={};
+                previous_pacing_cap=cap;
+            }
             if (cap > 0) {
                 const auto period = std::chrono::nanoseconds(1000000000LL / cap);
                 const auto now = std::chrono::steady_clock::now();
