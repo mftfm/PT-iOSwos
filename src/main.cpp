@@ -678,6 +678,7 @@ struct App {
 #ifdef PT_IOS
     pt::ios::RenderRecovery ios_render_recovery;
     pt::ios::RenderChange ios_render_change;
+    pt::ios::RenderChange ios_sampler_change;
 #endif
     pt::update::Checker updates;
     bool update_polled = false;
@@ -3393,7 +3394,7 @@ public:
             s.graphics.bloom=p.bloom;
             s.graphics.depth_of_field=false;
             ApplyGraphicsSettings(app_);
-            s.graphics.anisotropy=app_.textures.SetAnisotropy(s.graphics.anisotropy);
+            app_.ios_sampler_change.Queue(SDL_GetTicksNS()*1e-9);
             IOSQueueRequestedResolution(app_);
 #else
             std::string reason;
@@ -3460,8 +3461,10 @@ public:
             s.graphics.anisotropy = kAnisotropySteps[std::clamp(value, 0, static_cast<int>(std::size(kAnisotropySteps)) - 1)];
 #ifdef PT_IOS
             s.graphics.anisotropy=std::min(s.graphics.anisotropy,8);
-#endif
+            app_.ios_sampler_change.Queue(SDL_GetTicksNS()*1e-9);
+#else
             s.graphics.anisotropy=app_.textures.SetAnisotropy(s.graphics.anisotropy);
+#endif
             break;
         case kEnhancedTextures:
             RequestEnhancedTextures(app_, value == 1);
@@ -4434,6 +4437,7 @@ private:
 #ifdef PT_IOS
         anisotropy.values.resize(4);
         anisotropy.value=std::min(anisotropy.value,3);
+        if (app_.ios_sampler_change.pending) anisotropy.note="Applying texture filtering...";
 #endif
         textures.rows.push_back(std::move(anisotropy));
         auto detail=Row(kTextureDetail,"pc_texture_detail",{"pc_detail_reduced","pc_preset_original","pc_detail_fine"},g.texture_detail,"pc_note_texture_detail");
@@ -6613,6 +6617,15 @@ int RunGame(App& app, pt::Vfs& vfs) {
 #ifdef PT_IOS
         // Only apply the final requested size after the user stops stepping through
         // the menu. The next BeginFrame rebuilds targets at most once per burst.
+        if (app.window && !photo_mode && app.ios_sampler_change.Consume(SDL_GetTicksNS()*1e-9)) {
+            const int requested=app.settings.graphics.anisotropy;
+            const int actual=app.textures.SetAnisotropy(requested);
+            if (actual!=requested) {
+                app.settings.graphics.anisotropy=actual;
+                ApplyGraphicsSettings(app);
+                if (!app.settings_path.empty()) pt::SaveAppSettings(app.settings_path,app.settings);
+            }
+        }
         if (app.window && !photo_mode && app.ios_render_change.Consume(SDL_GetTicksNS()*1e-9)) {
             IOSApplyRequestedResolution(app);
             base_render_extent={app.options.width,app.options.height};
