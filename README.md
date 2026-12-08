@@ -6,7 +6,7 @@
 <p align="center"><strong>Native iOS compatibility and performance fork of P.T.</strong><br>Maintained by <a href="https://github.com/mftfm">MftFM</a></p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.1.11.1-777566?style=flat-square" alt="Version 0.1.11.1">
+  <img src="https://img.shields.io/badge/version-0.1.12-777566?style=flat-square" alt="Version 0.1.12">
   <img src="https://img.shields.io/badge/iOS-18%2B-555555?style=flat-square" alt="iOS 18 or newer">
   <img src="https://img.shields.io/badge/architecture-ARM64-555555?style=flat-square" alt="Native ARM64">
   <img src="https://img.shields.io/badge/CPU%20JIT-not%20required-60826c?style=flat-square" alt="No CPU JIT required">
@@ -20,7 +20,7 @@
   <a href="CHANGELOG.md">Changelog</a> · <a href="#build-from-source">Build</a> · <a href="#credits-and-license">Credits</a>
 </p>
 
-> **Release status:** 0.1.11.1 is the current source release candidate. Earlier builds were successfully tested by MftFM on an iPhone 13 mini (A15). Build #95 (0.1.10) passed CI. Build #96 (0.1.11) passed portable tests but failed to compile because of a duplicate local variable in FPS diagnostics. The hotfix corrects that error, retains the texture/menu improvements, restores selectable high-refresh targets and corrects saved FPS/VSync preferences. Full hotfix CI and device validation are pending. The releases page is the place for maintainer-published IPAs; CI artifacts are temporary unsigned builds.
+> **Release status:** 0.1.12 is the planned stabilization release candidate, not yet a published stable release. Build #97 (0.1.11.1) passed CI and MftFM reported working gameplay, restored settings menus and 60/60 FPS in the initial section on iPhone 13 mini (A15), falling to 30/30 under load as the phone warmed. The 0.1.12 candidate improves the FPS overlay, resolution feedback, presets and texture memory behavior while preserving safety limits. It requires its own CI and physical-device regression testing. The releases page is the place for maintainer-published IPAs; CI artifacts are temporary unsigned builds.
 
 ## Why this fork
 
@@ -85,8 +85,8 @@ The values are targets, not performance benchmarks. The engine considers reporte
 
 - Left stick: movement. Right stick: camera.
 - A: confirm/interact. B: back. ZOOM: hold R3. Pause: menu.
-- Settings: in-game graphics settings, separate Sound and Controls tabs, touch/gamepad look sensitivity and dead zone. FPS: persistent toggle showing measured/allowed FPS and internal resolution. Display settings report the active cap reason, maximum display refresh, GPU frame time and actual presentation mode. VSync and high-FPS requests persist after restart.
-- Texture quality: Reduced, Standard and Fine alter the maximum source mip allowed on new texture loads. Restart after changing texture detail to reload cached textures. Available memory and allocation failures still limit quality. VSync defaults to on; turning it off requests a supported non-FIFO mode and may fall back to FIFO.
+- Settings: in-game graphics settings, separate Sound and Controls tabs, touch/gamepad look sensitivity and dead zone. FPS: persistent toggle showing measured/allowed FPS and internal resolution. Display settings report the active cap reason, maximum display refresh, GPU frame time and actual presentation mode. The FPS readout is a static label updated once per second without fades; changes to native UI sharpness are not expected when changing the internal scene resolution. Choices above the current safe ceiling are marked limited, and the settings note identifies memory, GPU budget or allocation recovery constraints. VSync and high-FPS requests persist after restart.
+- Texture quality: Reduced, Standard and Fine alter the maximum source mip allowed on new texture loads. Restart after changing texture detail to reload cached textures. Available memory and allocation failures still limit quality. Fine permits larger source mips for GPU-native BC textures where supported; CPU-decoded BC textures retain their existing safe ceilings. Ray tracing, raster AO/reflections and certain lens effects remain disabled for mobile stability; bloom and depth of field are available on the higher-quality memory tier. VSync defaults to on; turning it off requests a supported non-FIFO mode and may fall back to FIFO.
 - Optional MetalFX can improve or reduce performance depending on device and scene. Start with it off and compare in the same scene.
 - See [diagnostics and troubleshooting](docs/ios.md). For full GPU render-health dumps, create `render-diagnostics.txt` under the internal `Documents/P.T.` directory and relaunch. Remove it for normal gameplay.
 
