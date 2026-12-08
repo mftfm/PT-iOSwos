@@ -115,6 +115,28 @@ inline unsigned TextureDimensionCap(double headroom_mb, int detail, bool pressur
     return cap;
 }
 
+// Do not erase user-selected effects during a temporary memory/thermal event.
+// A separate latch avoids repeated changes while allocations settle.
+struct EffectsPressure {
+    bool reduced=false;
+    double healthy_since=-1.0, last_sample=-1.0;
+    bool Sample(double now,double headroom,double used,double budget,bool warning,bool thermal) {
+        const bool valid=std::isfinite(used)&&std::isfinite(budget)&&budget>0&&used>=0;
+        const bool danger=warning||thermal||!std::isfinite(headroom)||headroom<512.0||
+            (valid&&used/budget>=0.95);
+        if (danger) { reduced=true; healthy_since=-1.0; }
+        else if (reduced) {
+            const bool healthy=headroom>=1024.0 && (valid ? used/budget<=0.80 : headroom>=1536.0);
+            if (!healthy) healthy_since=-1.0;
+            else {
+                if (healthy_since<0||last_sample<0||now<last_sample||now-last_sample>5.0) healthy_since=now;
+                if (now-healthy_since>=30.0) reduced=false;
+            }
+        }
+        last_sample=now;
+        return reduced;
+    }
+};
 // A pressure latch may recover only after sustained measured headroom; never
 // interpret missing GPU telemetry as a safe budget for lifting it.
 struct TexturePressureRecovery {
